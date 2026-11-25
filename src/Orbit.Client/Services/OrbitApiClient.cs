@@ -155,6 +155,9 @@ public sealed class OrbitApiClient(HttpClient http)
     public Task<CommandResultDto> ToggleSiteAsync(long id, string configPath, bool enabled, CancellationToken ct = default)
         => PostAsync<SiteToggleRequest, CommandResultDto>(ApiRoutes.Droplets.SiteToggle(id), new SiteToggleRequest { ConfigPath = configPath, Enabled = enabled }, ct);
 
+    public Task<CommandResultDto> DeleteSiteAsync(long id, string configPath, bool deleteFiles, CancellationToken ct = default)
+        => PostAsync<SiteDeleteRequest, CommandResultDto>(ApiRoutes.Droplets.SiteDelete(id), new SiteDeleteRequest { ConfigPath = configPath, DeleteFiles = deleteFiles }, ct);
+
     public Task<CommandResultDto> ReloadNginxAsync(long id, CancellationToken ct = default)
         => PostEmptyAsync<CommandResultDto>(ApiRoutes.Droplets.NginxReload(id), ct);
 

@@ -19,6 +19,7 @@ public interface IDropletManagementService
     Task<CommandResultDto> CreateSiteAsync(long dropletId, CreateSiteRequest request, CancellationToken ct = default);
     Task<CommandResultDto> EnableHttpsAsync(long dropletId, string domain, string email, CancellationToken ct = default);
     Task<CommandResultDto> ToggleSiteAsync(long dropletId, string configPath, bool enabled, CancellationToken ct = default);
+    Task<CommandResultDto> DeleteSiteAsync(long dropletId, string configPath, bool deleteFiles, CancellationToken ct = default);
     Task<CommandResultDto> ReloadNginxAsync(long dropletId, CancellationToken ct = default);
 
     Task<DbServerDto> GetDbServerAsync(long dropletId, CancellationToken ct = default);
@@ -404,6 +405,41 @@ public sealed partial class DropletManagementService(IDropletService droplets, I
     {
         var host = await ResolveHostAsync(dropletId, ct);
         return ToCommandResult(await ssh.RunAsync(host, "nginx -t 2>&1 && systemctl reload nginx && echo RELOADED", ct));
+    }
+
+    public async Task<CommandResultDto> DeleteSiteAsync(long dropletId, string configPath, bool deleteFiles, CancellationToken ct = default)
+    {
+        var name = Path.GetFileName((configPath ?? "").Trim());
+        if (string.IsNullOrWhiteSpace(name) || !PortOrServiceRegexName(name))
+            throw new ProviderException("Invalid site name.", 400);
+
+        var host = await ResolveHostAsync(dropletId, ct);
+        var available = $"/etc/nginx/sites-available/{name}";
+        var enabled = $"/etc/nginx/sites-enabled/{name}";
+
+        // Read the document root straight from the vhost (never from client input) before removing it, then
+        // remove the nginx config and reload. Only when the caller opted in, and only for a root that sits
+        // strictly under /var/www with no "..", do we delete the files — so this can never rm a system path.
+        var deleteStep = deleteFiles
+            ? "case \"$root\" in\n" +
+              "  *..*) echo 'skipped file deletion (unsafe root path)';;\n" +
+              "  /var/www/?*) rm -rf \"$root\" && echo \"deleted files at $root\";;\n" +
+              "  *) echo 'skipped file deletion (root is not under /var/www)';;\n" +
+              "esac\n"
+            : "echo 'left files in place'\n";
+
+        var command =
+            $"if [ ! -e {available} ] && [ ! -L {enabled} ]; then echo 'site not found'; exit 1; fi\n" +
+            $"root=$(awk '/^[[:space:]]*root[[:space:]]/{{print $2; exit}}' {available} 2>/dev/null | tr -d ';')\n" +
+            $"rm -f {enabled} {available}\n" +
+            "nginx -t 2>&1 && systemctl reload nginx\n" +
+            deleteStep +
+            "echo SITE_DELETED";
+
+        var result = await ssh.RunAsync(host, command, ct);
+        if (result.ExitStatus == 0)
+            await activity.RecordAsync("site", $"Deleted website {name}", dropletId, "success", ct);
+        return ToCommandResult(result);
     }
 
     // ---------- on-box database ----------

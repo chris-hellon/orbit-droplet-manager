@@ -177,7 +177,10 @@
                         <div class="list-wrap">
                             <div class="row spread" style="margin-bottom:1.25rem;">
                                 <button class="btn btn-ghost btn-sm" @onclick="CloseSite">← All websites</button>
-                                <a class="btn btn-ghost btn-sm" href="@SiteUrl(site)" target="_blank" rel="noopener">Visit ↗</a>
+                                <div class="row" style="gap:.5rem;">
+                                    <a class="btn btn-ghost btn-sm" href="@SiteUrl(site)" target="_blank" rel="noopener">Visit ↗</a>
+                                    <button class="btn btn-danger btn-sm" @onclick="() => OpenDeleteSite(site)">Delete website</button>
+                                </div>
                             </div>
 
                             @if (_actionResult is not null)
@@ -722,6 +725,19 @@
                Message="@($"This ERASES everything on “{_droplet?.Name}” and reinstalls it. This cannot be undone — make sure you have a snapshot if you need the data.")"
                ConfirmText="Erase & rebuild" OnConfirm="DoRebuildAsync" OnCancel="() => _confirmRebuild = false" />
 
+<ConfirmDialog Visible="_confirmDeleteSite is not null" Danger="true" Busy="_siteBusy"
+               Title="Delete website?"
+               Message="@($"The nginx site for “{_confirmDeleteSite?.PrimaryDomain}” will be removed and it will stop being served. Your SSL certificate and (for a proxied app) its running service are left untouched.")"
+               ConfirmText="Delete website" OnConfirm="DeleteSiteAsync" OnCancel="() => _confirmDeleteSite = null">
+    @if (_confirmDeleteSite is { ProxyPass: null, Root.Length: > 0 } ds && ds.Root.StartsWith("/var/www/"))
+    {
+        <label class="row" style="gap:.5rem; align-items:flex-start; margin:-.25rem 0 .25rem;">
+            <input type="checkbox" @bind="_deleteSiteFiles" style="margin-top:.2rem;" />
+            <span>Also delete the files in <code>@ds.Root</code> (cannot be undone).</span>
+        </label>
+    }
+</ConfirmDialog>
+
 
 @code {
     [Parameter] public long Id { get; set; }
@@ -761,6 +777,10 @@
     private bool _addSiteBusy;
     private string? _addSiteError;
     private CommandResultDto? _actionResult;
+
+    private SiteDto? _confirmDeleteSite;
+    private bool _deleteSiteFiles;
+    private bool _siteBusy;
 
     private string _httpsEmail = "";
     private bool _httpsBusy;
@@ -1076,6 +1096,32 @@
         _selectedSite = null;
         _httpsResult = null;
         _actionResult = null;
+    }
+
+    private void OpenDeleteSite(SiteDto site)
+    {
+        _confirmDeleteSite = site;
+        _deleteSiteFiles = false;
+    }
+
+    private async Task DeleteSiteAsync()
+    {
+        if (_confirmDeleteSite is not { } site) return;
+        _siteBusy = true;
+        try
+        {
+            var result = await Api.DeleteSiteAsync(Id, site.ConfigPath, _deleteSiteFiles);
+            _confirmDeleteSite = null;
+            CloseSite();
+            _actionResult = result;
+            if (result.Ok) await LoadSitesAsync();
+        }
+        catch (Exception ex)
+        {
+            _actionResult = new CommandResultDto { ExitStatus = 1, Output = ex is OrbitApiException ? ex.Message : ex.Message };
+            _confirmDeleteSite = null;
+        }
+        finally { _siteBusy = false; }
     }
 
     private static string SiteUrl(SiteDto site) => $"{(site.Ssl ? "https" : "http")}://{site.PrimaryDomain}";

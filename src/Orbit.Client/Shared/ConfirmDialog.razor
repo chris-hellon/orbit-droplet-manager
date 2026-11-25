@@ -4,6 +4,7 @@
         <div class="modal card" @onclick:stopPropagation="true">
             <h3>@Title</h3>
             <p>@Message</p>
+            @ChildContent
             <div class="modal-actions">
                 <button class="btn btn-ghost" @onclick="Cancel" disabled="@Busy">Cancel</button>
                 <button class="btn @(Danger ? "btn-danger" : "btn-primary")" @onclick="Confirm" disabled="@Busy">
@@ -27,6 +28,8 @@
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback OnConfirm { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
+    /// <summary>Optional extra content (e.g. an opt-in checkbox) shown between the message and the buttons.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private Task Confirm() => OnConfirm.InvokeAsync();
     private Task Cancel() => Busy ? Task.CompletedTask : OnCancel.InvokeAsync();

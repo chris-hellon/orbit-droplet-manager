@@ -95,6 +95,13 @@ public sealed class SiteToggleRequest
     public bool Enabled { get; set; }
 }
 
+public sealed class SiteDeleteRequest
+{
+    [Required] public string ConfigPath { get; set; } = "";
+    /// <summary>Also delete the site's document root folder. Honoured only for static sites whose root is under /var/www; ignored for proxies.</summary>
+    public bool DeleteFiles { get; set; }
+}
+
 // ---- Firewall (ufw) ----
 
 public sealed record FirewallRuleDto
