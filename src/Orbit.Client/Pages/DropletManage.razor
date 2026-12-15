@@ -224,6 +224,11 @@
                                         </dl>
                                     </div>
 
+                                    @if (site.ProxyPass is { Length: > 0 })
+                                    {
+                                        <AppServiceCard DropletId="Id" Domain="@site.PrimaryDomain" ProxyPass="@site.ProxyPass" />
+                                    }
+
                                     <div class="site-section">
                                         <div class="site-section-head">DNS</div>
                                         @if (_dnsLoading)

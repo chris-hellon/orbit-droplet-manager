@@ -40,6 +40,11 @@ public static class ApiRoutes
         public static string Monitoring(long id) => $"{Base}/droplets/{id}/monitoring";              // GET status
         public static string MonitoringInstall(long id) => $"{Base}/droplets/{id}/monitoring/install"; // POST
 
+        // --- app services (systemd unit backing a proxied site) ---
+        public static string Apps(long id) => $"{Base}/droplets/{id}/apps";                           // POST create
+        public static string App(long id, string name) => $"{Base}/droplets/{id}/apps/{name}";        // GET status
+        public static string AppDelete(long id) => $"{Base}/droplets/{id}/apps/delete";               // POST
+
         // --- file manager (SFTP) ---
         public static string Files(long id) => $"{Base}/droplets/{id}/files";                 // GET ?path= list, DELETE via files/delete
         public static string FilesUpload(long id) => $"{Base}/droplets/{id}/files/upload";     // POST raw body ?path=&name=

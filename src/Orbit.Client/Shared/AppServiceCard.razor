@@ -1,0 +1,212 @@
+@inject OrbitApiClient Api
+
+@* Shows and manages the systemd service that runs a proxied site's app. Create it, see its status,
+   and start/stop/restart/delete it — so "add website" for an app ends in a running app. *@
+
+<div class="site-section">
+    <div class="row spread" style="align-items:center; margin-bottom:.75rem;">
+        <h3 style="margin:0;">App service</h3>
+        @if (_status is { Exists: true })
+        {
+            <span class="health-badge @BadgeClass"><span class="dot @DotClass"></span>@StatusLabel</span>
+        }
+    </div>
+
+    @if (_loading)
+    {
+        <p class="faint">Checking for a service…</p>
+    }
+    else if (_status is { Exists: true } s)
+    {
+        <div class="kv mono" style="font-size:.82rem; margin-bottom:.9rem;">
+            <div><span class="faint">Unit</span> @s.Unit</div>
+            @if (s.Port is { } port) { <div><span class="faint">Port</span> 127.0.0.1:@port</div> }
+            @if (s.User is { } u) { <div><span class="faint">User</span> @u</div> }
+            @if (s.ExecStart is { } ex) { <div style="word-break:break-all;"><span class="faint">Runs</span> @ex</div> }
+        </div>
+
+        <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+            @if (s.Running)
+            {
+                <button class="btn btn-ghost btn-sm" @onclick="@(() => ActionAsync("restart"))" disabled="@_busy">Restart</button>
+                <button class="btn btn-ghost btn-sm" @onclick="@(() => ActionAsync("stop"))" disabled="@_busy">Stop</button>
+            }
+            else
+            {
+                <button class="btn btn-primary btn-sm" @onclick="@(() => ActionAsync("start"))" disabled="@_busy">Start</button>
+            }
+            <button class="btn btn-danger btn-sm" @onclick="@(() => _confirmDelete = true)" disabled="@_busy">Delete service</button>
+        </div>
+    }
+    else
+    {
+        <p class="faint" style="margin-top:0;">No managed service is running this site yet. Point one at the app's files and the proxy port.</p>
+
+        <div class="form-field">
+            <label>Service name</label>
+            <input class="input mono" @bind="_name" placeholder="gb-electrical-com" />
+        </div>
+        <div class="form-field">
+            <label>App folder</label>
+            <input class="input mono" @bind="_wdir" placeholder="/var/www/example.com" />
+        </div>
+        <div class="row" style="gap:.6rem;">
+            <div class="form-field" style="flex:1 1 0; min-width:0;">
+                <label>Runtime</label>
+                <select class="input" @bind="_runtime">
+                    <option value="dotnet">.NET — dotnet App.dll</option>
+                    <option value="node">Node — node server.js</option>
+                    <option value="binary">Executable</option>
+                </select>
+            </div>
+            <div class="form-field" style="width:7rem;">
+                <label>Port</label>
+                <input class="input mono" type="number" @bind="_port" />
+            </div>
+        </div>
+        <div class="form-field">
+            <label>Entry @if (_runtime == "dotnet") { <span class="faint">(optional — auto-detected)</span> }</label>
+            <input class="input mono" @bind="_entry" placeholder="@EntryPlaceholder" />
+        </div>
+
+        @if (_result is not null)
+        {
+            <div class="alert @(_result.Ok && !_result.Output.Contains('⚠') ? "alert-success" : "alert-error")" style="white-space:pre-wrap; margin:.5rem 0;">@_result.Output</div>
+        }
+
+        <button class="btn btn-primary btn-sm" @onclick="CreateAsync" disabled="@_busy">
+            @if (_busy) { <span class="spinner"></span> }
+            Create &amp; start service
+        </button>
+    }
+
+    @if (_status is { Exists: true } && _result is not null)
+    {
+        <div class="alert @(_result.Ok ? "alert-success" : "alert-error")" style="white-space:pre-wrap; margin:.75rem 0 0;">@_result.Output</div>
+    }
+</div>
+
+<ConfirmDialog Visible="_confirmDelete" Danger="true" Busy="_busy"
+               Title="Delete app service?"
+               Message="@($"The systemd service “{_status?.Name}” will be stopped and removed, so this site will 502 until another process serves its port. The app's files are left in place.")"
+               ConfirmText="Delete service" OnConfirm="DeleteAsync" OnCancel="() => _confirmDelete = false">
+    <label class="row" style="gap:.5rem; align-items:flex-start; margin:-.25rem 0 .25rem;">
+        <input type="checkbox" @bind="_removeUser" style="margin-top:.2rem;" />
+        <span>Also remove the <code>@_status?.User</code> system user and its <code>/var/lib/@_status?.Name</code> folder.</span>
+    </label>
+</ConfirmDialog>
+
+@code {
+    [Parameter] public long DropletId { get; set; }
+    [Parameter] public string Domain { get; set; } = "";
+    [Parameter] public string? ProxyPass { get; set; }
+
+    private AppServiceStatusDto? _status;
+    private bool _loading = true;
+    private bool _busy;
+    private CommandResultDto? _result;
+    private bool _confirmDelete;
+    private bool _removeUser;
+
+    // form
+    private string _name = "";
+    private string _wdir = "";
+    private string _runtime = "dotnet";
+    private string _entry = "";
+    private int _port;
+
+    private string? _loadedKey;
+
+    private string EntryPlaceholder => _runtime switch
+    {
+        "node" => "server.js",
+        "binary" => "the executable name",
+        _ => "App.dll (auto-detected if blank)",
+    };
+
+    private string StatusLabel => _status is { Running: true } ? "Running" : _status is { Failed: true } ? "Failed" : "Stopped";
+    private string BadgeClass => _status is { Running: true } ? "health-healthy" : _status is { Failed: true } ? "health-critical" : "health-unknown";
+    private string DotClass => _status is { Running: true } ? "bg-healthy" : _status is { Failed: true } ? "bg-critical" : "bg-unknown";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{DropletId}|{Domain}";
+        if (key == _loadedKey) return;
+        _loadedKey = key;
+
+        _name = (Domain ?? "").ToLowerInvariant().Replace('.', '-');
+        _wdir = $"/var/www/{Domain}";
+        _port = ParsePort(ProxyPass) ?? 5000;
+        _result = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _status = await Api.GetAppServiceAsync(DropletId, _name); }
+        catch { _status = AppServiceStatusDto.None(_name); }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        _result = null;
+        try
+        {
+            _result = await Api.CreateAppServiceAsync(DropletId, new CreateAppServiceRequest
+            {
+                Name = _name,
+                WorkingDirectory = _wdir,
+                Runtime = _runtime,
+                Entry = string.IsNullOrWhiteSpace(_entry) ? null : _entry.Trim(),
+                Port = _port,
+            });
+            if (_result.Ok) await LoadAsync();
+        }
+        catch (Exception ex) { _result = Fail(ex); }
+        finally { _busy = false; }
+    }
+
+    private async Task ActionAsync(string action)
+    {
+        if (_status is not { Exists: true } s) return;
+        _busy = true;
+        _result = null;
+        try
+        {
+            _result = await Api.ServiceActionAsync(DropletId, s.Unit, action);
+            await LoadAsync();
+        }
+        catch (Exception ex) { _result = Fail(ex); }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_status is not { Exists: true } s) return;
+        _busy = true;
+        try
+        {
+            _result = await Api.DeleteAppServiceAsync(DropletId, s.Name, _removeUser);
+            _confirmDelete = false;
+            _removeUser = false;
+            if (_result.Ok) await LoadAsync();
+        }
+        catch (Exception ex) { _result = Fail(ex); _confirmDelete = false; }
+        finally { _busy = false; }
+    }
+
+    private static CommandResultDto Fail(Exception ex)
+        => new() { ExitStatus = 1, Output = ex is OrbitApiException ? ex.Message : ex.Message };
+
+    private static int? ParsePort(string? proxyPass)
+    {
+        if (string.IsNullOrWhiteSpace(proxyPass)) return null;
+        var colon = proxyPass.LastIndexOf(':');
+        if (colon < 0) return null;
+        var digits = new string(proxyPass[(colon + 1)..].TakeWhile(char.IsDigit).ToArray());
+        return int.TryParse(digits, out var p) ? p : null;
+    }
+}

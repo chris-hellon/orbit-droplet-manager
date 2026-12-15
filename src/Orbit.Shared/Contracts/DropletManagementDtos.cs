@@ -102,6 +102,48 @@ public sealed class SiteDeleteRequest
     public bool DeleteFiles { get; set; }
 }
 
+// ---- App service: the systemd unit Orbit creates & runs for a proxied app ----
+
+/// <summary>State of the systemd service backing a proxied site (the app nginx forwards to).</summary>
+public sealed record AppServiceStatusDto
+{
+    public string Name { get; init; } = "";
+    public string Unit => $"{Name}.service";
+    public bool Exists { get; init; }
+    public bool Running { get; init; }
+    public bool Enabled { get; init; }
+    public bool Failed { get; init; }
+    public int? Port { get; init; }
+    public string? ExecStart { get; init; }
+    public string? WorkingDirectory { get; init; }
+    public string? User { get; init; }
+
+    public static AppServiceStatusDto None(string name) => new() { Name = name };
+}
+
+public sealed class CreateAppServiceRequest
+{
+    /// <summary>Unit base name; also the system user the app runs as. Lowercase, e.g. "gb-electrical-com".</summary>
+    [Required] public string Name { get; set; } = "";
+    /// <summary>Folder the app's files live in, e.g. /var/www/gb-electrical.com.</summary>
+    [Required] public string WorkingDirectory { get; set; } = "";
+    /// <summary>"dotnet", "node" or "binary".</summary>
+    [Required] public string Runtime { get; set; } = "dotnet";
+    /// <summary>What to run: App.dll (dotnet), server.js (node) or the executable name (binary). Optional for dotnet — auto-detected from *.runtimeconfig.json.</summary>
+    public string? Entry { get; set; }
+    /// <summary>Loopback port the app listens on — the one nginx proxies to.</summary>
+    [Required] public int Port { get; set; }
+    /// <summary>Optional extra environment, one KEY=VALUE per line.</summary>
+    public string? EnvVars { get; set; }
+}
+
+public sealed class AppServiceDeleteRequest
+{
+    [Required] public string Name { get; set; } = "";
+    /// <summary>Also remove the system user and its /var/lib/&lt;name&gt; home. The app's files are always left in place.</summary>
+    public bool RemoveUser { get; set; }
+}
+
 // ---- Firewall (ufw) ----
 
 public sealed record FirewallRuleDto
