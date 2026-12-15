@@ -226,7 +226,7 @@
 
                                     @if (site.ProxyPass is { Length: > 0 })
                                     {
-                                        <AppServiceCard DropletId="Id" Domain="@site.PrimaryDomain" ProxyPass="@site.ProxyPass" />
+                                        <AppServiceCard DropletId="Id" Domain="@site.PrimaryDomain" ProxyPass="@site.ProxyPass" DropletIp="@_droplet?.PublicIpv4" />
                                     }
 
                                     <div class="site-section">
