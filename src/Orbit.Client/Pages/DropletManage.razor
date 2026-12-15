@@ -230,6 +230,44 @@
                                     }
 
                                     <div class="site-section">
+                                        <div class="site-section-head">HTTPS</div>
+                                        @if (site.Ssl)
+                                        {
+                                            <p class="faint" style="font-size:.8rem; margin-top:0;">HTTPS is enabled@(site.SslExpiresAt is { } e ? $", valid until {e:yyyy-MM-dd}" : "").</p>
+                                        }
+                                        <div class="row" style="flex-wrap:wrap;">
+                                            <input class="input mono" style="max-width:220px;" placeholder="you@@email.com" @bind="_httpsEmail" />
+                                            <button class="btn btn-sm" @onclick="() => EnableHttpsAsync(site.PrimaryDomain)" disabled="@(_httpsBusy || string.IsNullOrWhiteSpace(_httpsEmail))">
+                                                @if (_httpsBusy) { <span class="spinner"></span> }
+                                                @(site.Ssl ? "Renew certificate" : "Enable HTTPS")
+                                            </button>
+                                        </div>
+                                        <p class="hint">Needs the domain's DNS pointed at this droplet and port 80 reachable. Uses certbot + Let's Encrypt.</p>
+                                        @if (_httpsResult is not null)
+                                        {
+                                            <pre class="logview" style="height:160px; flex:none; margin-top:.5rem;">@_httpsResult.Output</pre>
+                                        }
+                                    </div>
+                                </div>
+
+                                <div class="site-col">
+                                    <div class="site-section">
+                                        <div class="site-section-head">Files</div>
+                                        @if (site.Root is { Length: > 0 } siteRoot)
+                                        {
+                                            <FileBrowser DropletId="Id" StartPath="@siteRoot" Scope="@siteRoot" @key="@($"site-files-{siteRoot}")" />
+                                        }
+                                        else
+                                        {
+                                            <p class="faint" style="font-size:.8rem; margin-top:0;">
+                                                This is a reverse-proxy site, so it has no document root to browse —
+                                                its content is served by the app on <span class="mono">@(site.ProxyPass ?? "its upstream")</span>.
+                                                Use the <b>Files</b> tab to browse the whole droplet.
+                                            </p>
+                                        }
+                                    </div>
+
+                                    <div class="site-section">
                                         <div class="site-section-head">DNS</div>
                                         @if (_dnsLoading)
                                         {
@@ -290,44 +328,6 @@
                                                     Point @SiteFqdn at this droplet (@ip)
                                                 </button>
                                             }
-                                        }
-                                    </div>
-
-                                    <div class="site-section">
-                                        <div class="site-section-head">HTTPS</div>
-                                        @if (site.Ssl)
-                                        {
-                                            <p class="faint" style="font-size:.8rem; margin-top:0;">HTTPS is enabled@(site.SslExpiresAt is { } e ? $", valid until {e:yyyy-MM-dd}" : "").</p>
-                                        }
-                                        <div class="row" style="flex-wrap:wrap;">
-                                            <input class="input mono" style="max-width:220px;" placeholder="you@@email.com" @bind="_httpsEmail" />
-                                            <button class="btn btn-sm" @onclick="() => EnableHttpsAsync(site.PrimaryDomain)" disabled="@(_httpsBusy || string.IsNullOrWhiteSpace(_httpsEmail))">
-                                                @if (_httpsBusy) { <span class="spinner"></span> }
-                                                @(site.Ssl ? "Renew certificate" : "Enable HTTPS")
-                                            </button>
-                                        </div>
-                                        <p class="hint">Needs the domain's DNS pointed at this droplet and port 80 reachable. Uses certbot + Let's Encrypt.</p>
-                                        @if (_httpsResult is not null)
-                                        {
-                                            <pre class="logview" style="height:160px; flex:none; margin-top:.5rem;">@_httpsResult.Output</pre>
-                                        }
-                                    </div>
-                                </div>
-
-                                <div class="site-col">
-                                    <div class="site-section">
-                                        <div class="site-section-head">Files</div>
-                                        @if (site.Root is { Length: > 0 } siteRoot)
-                                        {
-                                            <FileBrowser DropletId="Id" StartPath="@siteRoot" Scope="@siteRoot" @key="@($"site-files-{siteRoot}")" />
-                                        }
-                                        else
-                                        {
-                                            <p class="faint" style="font-size:.8rem; margin-top:0;">
-                                                This is a reverse-proxy site, so it has no document root to browse —
-                                                its content is served by the app on <span class="mono">@(site.ProxyPass ?? "its upstream")</span>.
-                                                Use the <b>Files</b> tab to browse the whole droplet.
-                                            </p>
                                         }
                                     </div>
                                 </div>
