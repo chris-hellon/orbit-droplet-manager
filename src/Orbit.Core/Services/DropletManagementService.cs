@@ -20,7 +20,7 @@ public interface IDropletManagementService
     Task<CommandResultDto> EnableHttpsAsync(long dropletId, string domain, string email, CancellationToken ct = default);
     Task<CommandResultDto> ToggleSiteAsync(long dropletId, string configPath, bool enabled, CancellationToken ct = default);
     Task<CommandResultDto> DeleteSiteAsync(long dropletId, string configPath, bool deleteFiles, CancellationToken ct = default);
-    Task<AppServiceStatusDto> GetAppServiceAsync(long dropletId, string name, CancellationToken ct = default);
+    Task<AppServiceStatusDto> GetAppServiceAsync(long dropletId, string name, int? port, CancellationToken ct = default);
     Task<CommandResultDto> CreateAppServiceAsync(long dropletId, CreateAppServiceRequest request, CancellationToken ct = default);
     Task<CommandResultDto> DeleteAppServiceAsync(long dropletId, string name, bool removeUser, CancellationToken ct = default);
     Task<CommandResultDto> ReloadNginxAsync(long dropletId, CancellationToken ct = default);

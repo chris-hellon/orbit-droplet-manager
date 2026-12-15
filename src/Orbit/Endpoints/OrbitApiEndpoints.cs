@@ -253,8 +253,8 @@ public static class OrbitApiEndpoints
         api.MapPost("/droplets/{id:long}/sites/delete", (long id, SiteDeleteRequest req, IDropletManagementService mgmt, CancellationToken ct)
             => Guard(() => mgmt.DeleteSiteAsync(id, req.ConfigPath, req.DeleteFiles, ct)));
 
-        api.MapGet("/droplets/{id:long}/apps/{name}", (long id, string name, IDropletManagementService mgmt, CancellationToken ct)
-            => Guard(() => mgmt.GetAppServiceAsync(id, name, ct)));
+        api.MapGet("/droplets/{id:long}/apps/{name}", (long id, string name, int? port, IDropletManagementService mgmt, CancellationToken ct)
+            => Guard(() => mgmt.GetAppServiceAsync(id, name, port, ct)));
 
         api.MapPost("/droplets/{id:long}/apps", (long id, CreateAppServiceRequest req, IDropletManagementService mgmt, CancellationToken ct)
             => Guard(() => mgmt.CreateAppServiceAsync(id, req, ct)));

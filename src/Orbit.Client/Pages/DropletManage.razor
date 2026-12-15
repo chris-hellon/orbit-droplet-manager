@@ -185,7 +185,7 @@
 
                             @if (_actionResult is not null)
                             {
-                                <div class="alert @(_actionResult.Output.Contains('⚠') ? "alert-error" : "alert-success")" style="margin-bottom:1.25rem; white-space:pre-wrap;">@_actionResult.Output</div>
+                                <div class="alert @(_actionResult.Ok ? (_actionResult.Output.Contains('⚠') ? "alert-info" : "alert-success") : "alert-error")" style="margin-bottom:1.25rem; white-space:pre-wrap;">@_actionResult.Output</div>
                             }
 
                             <div class="site-head">
@@ -338,7 +338,7 @@
                     case "Websites":
                         <div class="list-wrap">
                             <div class="row spread" style="margin-bottom:1rem;">
-                                <button class="btn btn-primary btn-sm" @onclick="() => _addSite = true">+ Add website</button>
+                                <button class="btn btn-primary btn-sm" @onclick="OpenAddSite">+ Add website</button>
                                 <div class="row">
                                     <button class="btn btn-ghost btn-sm" @onclick="ReloadNginxAsync" disabled="@_sitesLoading">Reload nginx</button>
                                     <button class="btn btn-ghost btn-sm" @onclick="LoadSitesAsync" disabled="@_sitesLoading">Refresh</button>
@@ -1070,6 +1070,30 @@
             if (_copied == text) { _copied = null; StateHasChanged(); }
         }
         catch { /* clipboard unavailable (e.g. insecure context) — the value is visible to copy manually */ }
+    }
+
+    private void OpenAddSite()
+    {
+        _addSiteError = null;
+        // Suggest the next port after the highest one already proxied, so apps don't collide.
+        _newSite.UpstreamPort ??= SuggestNextPort();
+        _addSite = true;
+    }
+
+    private int SuggestNextPort()
+    {
+        var ports = _sites.Select(s => ParseProxyPort(s.ProxyPass)).Where(p => p is >= 1 and <= 65535).Select(p => p!.Value).ToList();
+        var highest = ports.Count > 0 ? ports.Max() : 4999;
+        return (highest < 5000 ? 4999 : highest) + 1;
+    }
+
+    private static int? ParseProxyPort(string? proxyPass)
+    {
+        if (string.IsNullOrWhiteSpace(proxyPass)) return null;
+        var colon = proxyPass.LastIndexOf(':');
+        if (colon < 0) return null;
+        var digits = new string(proxyPass[(colon + 1)..].TakeWhile(char.IsDigit).ToArray());
+        return int.TryParse(digits, out var p) ? p : null;
     }
 
     private async Task LoadSitesAsync()

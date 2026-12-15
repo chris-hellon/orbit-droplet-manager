@@ -71,7 +71,7 @@
 
         @if (_result is not null)
         {
-            <div class="alert @(_result.Ok && !_result.Output.Contains('⚠') ? "alert-success" : "alert-error")" style="white-space:pre-wrap; margin:.5rem 0;">@_result.Output</div>
+            <div class="alert @(_result.Ok ? (_result.Output.Contains('⚠') ? "alert-info" : "alert-success") : "alert-error")" style="white-space:pre-wrap; margin:.5rem 0;">@_result.Output</div>
         }
 
         <button class="btn btn-primary btn-sm" @onclick="CreateAsync" disabled="@_busy">
@@ -144,7 +144,7 @@
     private async Task LoadAsync()
     {
         _loading = true;
-        try { _status = await Api.GetAppServiceAsync(DropletId, _name); }
+        try { _status = await Api.GetAppServiceAsync(DropletId, _name, _port); }
         catch { _status = AppServiceStatusDto.None(_name); }
         finally { _loading = false; }
     }

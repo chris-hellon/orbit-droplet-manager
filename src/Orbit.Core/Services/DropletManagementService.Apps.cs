@@ -14,19 +14,38 @@ public sealed partial class DropletManagementService
     private static readonly Regex AppEntryRegex = new(@"^[A-Za-z0-9._][A-Za-z0-9._\-]*$", RegexOptions.Compiled);
     private static readonly Regex EnvKeyRegex = new("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
-    public async Task<AppServiceStatusDto> GetAppServiceAsync(long dropletId, string name, CancellationToken ct = default)
+    public async Task<AppServiceStatusDto> GetAppServiceAsync(long dropletId, string name, int? port, CancellationToken ct = default)
     {
         if (!AppNameRegex.IsMatch(name ?? ""))
             throw new ProviderException("Invalid app service name.", 400);
+        if (port is not null and (< 1 or > 65535))
+            throw new ProviderException("Invalid port.", 400);
 
         var host = await ResolveHostAsync(dropletId, ct);
-        var unit = $"{name}.service";
+
+        // Find the backing unit two ways: first the conventional <name>.service, then — so a service you
+        // named differently still shows up — the admin-authored unit that owns whatever is listening on
+        // the site's proxy port. Only units with a file in /etc/systemd/system are adopted.
+        var byPort = port is { } pnum
+            ? "if [ -z \"$UNIT\" ]; then\n" +
+              $"  pid=$(ss -ltnpH 'sport = :{pnum}' 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)\n" +
+              "  if [ -n \"$pid\" ] && [ -r /proc/$pid/cgroup ]; then\n" +
+              "    u=$(grep -aoE '[A-Za-z0-9@._-]+\\.service' /proc/$pid/cgroup 2>/dev/null | tail -1)\n" +
+              "    if [ -n \"$u\" ] && [ -f /etc/systemd/system/$u ]; then UNIT=$u; fi\n" +
+              "  fi\n" +
+              "fi\n"
+            : "";
+
         var command =
-            $"U=/etc/systemd/system/{unit}\n" +
-            "if [ ! -f \"$U\" ]; then echo EXISTS=0; exit 0; fi\n" +
+            $"NAME='{name}'\nUNIT=\"\"\n" +
+            "if [ -f /etc/systemd/system/$NAME.service ]; then UNIT=$NAME.service; fi\n" +
+            byPort +
+            "if [ -z \"$UNIT\" ]; then echo EXISTS=0; exit 0; fi\n" +
+            "U=/etc/systemd/system/$UNIT\n" +
             "echo EXISTS=1\n" +
-            $"echo \"RUNNING=$(systemctl is-active {unit} 2>/dev/null)\"\n" +
-            $"echo \"ENABLED=$(systemctl is-enabled {unit} 2>/dev/null)\"\n" +
+            "echo \"NAME=${UNIT%.service}\"\n" +
+            "echo \"RUNNING=$(systemctl is-active $UNIT 2>/dev/null)\"\n" +
+            "echo \"ENABLED=$(systemctl is-enabled $UNIT 2>/dev/null)\"\n" +
             "echo \"EXEC=$(sed -n 's/^ExecStart=//p' \"$U\" | head -1)\"\n" +
             "echo \"WDIR=$(sed -n 's/^WorkingDirectory=//p' \"$U\" | head -1)\"\n" +
             "echo \"SVCUSER=$(sed -n 's/^User=//p' \"$U\" | head -1)\"\n" +
@@ -41,7 +60,7 @@ public sealed partial class DropletManagementService
         var running = kv.GetValueOrDefault("RUNNING", "");
         return new AppServiceStatusDto
         {
-            Name = name!,
+            Name = kv.GetValueOrDefault("NAME", name!),
             Exists = true,
             Running = running == "active",
             Failed = running == "failed",
@@ -138,7 +157,10 @@ public sealed partial class DropletManagementService
             "if [ -f /etc/systemd/system/$NAME.service ]; then echo \"a service named $NAME already exists — pick another name or delete it first\"; exit 1; fi\n" +
             runtimeProbe + "\n" +
             "if [ -z \"$ENTRY\" ]; then\n" +
-            "  rc=$(ls -1 \"$WDIR\"/*.runtimeconfig.json 2>/dev/null | head -1)\n" +
+            // Prefer the runtimeconfig that targets ASP.NET Core — the SERVER — so a Blazor Web App
+            // doesn't get pointed at its browser-side *.Client.dll (which can't run under dotnet).
+            "  rc=$(grep -lE 'Microsoft\\.AspNetCore\\.App' \"$WDIR\"/*.runtimeconfig.json 2>/dev/null | head -1)\n" +
+            "  [ -n \"$rc\" ] || rc=$(ls -1 \"$WDIR\"/*.runtimeconfig.json 2>/dev/null | head -1)\n" +
             "  [ -n \"$rc\" ] || { echo 'no .NET app found (no *.runtimeconfig.json) — set the entry dll'; exit 1; }\n" +
             "  ENTRY=$(basename \"${rc%.runtimeconfig.json}.dll\")\n" +
             "fi\n" +
