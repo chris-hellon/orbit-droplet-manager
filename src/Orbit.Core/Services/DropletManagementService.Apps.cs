@@ -169,8 +169,11 @@ public sealed partial class DropletManagementService
             exec + "\n" +
             "id \"$NAME\" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin \"$NAME\"\n" +
             "install -d -o \"$NAME\" -g \"$NAME\" -m 0750 /var/lib/\"$NAME\"\n" +
-            "chgrp -R \"$NAME\" \"$WDIR\" 2>/dev/null || true\n" +
-            "chmod -R g+rX \"$WDIR\" 2>/dev/null || true\n" +
+            // Give the run-user OWNERSHIP of its app folder. chgrp alone fails when a published
+            // folder is owned www-data:www-data — the run-user falls through to "other" (often no
+            // execute) and systemd dies with 200/CHDIR. Owning it guarantees traverse + read.
+            "chown -R \"$NAME\":\"$NAME\" \"$WDIR\" 2>/dev/null || true\n" +
+            "chmod -R u+rX \"$WDIR\" 2>/dev/null || true\n" +
             "cat > /etc/systemd/system/$NAME.service <<EOF\n" +
             "[Unit]\n" +
             "Description=$NAME (managed by Orbit)\n" +
