@@ -70,6 +70,11 @@
             <label>Entry @if (_runtime == "dotnet") { <span class="faint">(optional — auto-detected)</span> }</label>
             <input class="input mono" @bind="_entry" placeholder="@EntryPlaceholder" />
         </div>
+        <div class="form-field">
+            <label>Environment variables <span class="faint">(optional — one <span class="mono">KEY=VALUE</span> per line, for secrets &amp; config)</span></label>
+            <textarea class="input mono" rows="3" style="resize:vertical;" @bind="_env" placeholder="BookingLinks__SigningKey=your-secret&#10;ConnectionStrings__Default=Server=...;"></textarea>
+            @if (_runtime == "dotnet") { <p class="hint" style="margin-top:.35rem;">Use <span class="mono">__</span> (double underscore) for nested keys — e.g. <span class="mono">BookingLinks:SigningKey</span> → <span class="mono">BookingLinks__SigningKey</span>.</p> }
+        </div>
 
         @if (_result is not null)
         {
@@ -134,6 +139,7 @@
     private string _wdir = "";
     private string _runtime = "dotnet";
     private string _entry = "";
+    private string _env = "";
     private int _port;
 
     private string? _loadedKey;
@@ -158,6 +164,7 @@
         _name = (Domain ?? "").ToLowerInvariant().Replace('.', '-');
         _wdir = $"/var/www/{Domain}";
         _port = ParsePort(ProxyPass) ?? 5000;
+        _env = "";
         _result = null;
         await LoadAsync();
     }
@@ -183,6 +190,7 @@
                 Runtime = _runtime,
                 Entry = string.IsNullOrWhiteSpace(_entry) ? null : _entry.Trim(),
                 Port = _port,
+                EnvVars = string.IsNullOrWhiteSpace(_env) ? null : _env,
             });
             if (_result.Ok) await LoadAsync();
         }

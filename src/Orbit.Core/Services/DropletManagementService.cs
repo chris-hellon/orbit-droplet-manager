@@ -298,7 +298,17 @@ public sealed partial class DropletManagementService(IDropletService droplets, I
         if (aliases.Any(a => !HostnameRegex().IsMatch(a)))
             throw new ProviderException("One of the extra domains isn't a valid hostname.", 400);
 
-        var allDomains = new[] { domain }.Concat(aliases).Distinct().ToArray();
+        // For an apex domain (exactly two labels, e.g. example.com), also serve www.<domain> by
+        // default — people expect both to work. Skipped for subdomains (app.example.com) and if the
+        // caller already listed a www alias. HTTPS later covers whichever names actually resolve here.
+        var autoWww = new List<string>();
+        if (domain.Count(c => c == '.') == 1 && !domain.StartsWith("www."))
+        {
+            var www = $"www.{domain}";
+            if (!aliases.Contains(www)) autoWww.Add(www);
+        }
+
+        var allDomains = new[] { domain }.Concat(aliases).Concat(autoWww).Distinct().ToArray();
         var serverNames = string.Join(' ', allDomains);
 
         string config;
@@ -385,9 +395,22 @@ public sealed partial class DropletManagementService(IDropletService droplets, I
             throw new ProviderException("Enter a valid email for Let's Encrypt notices.", 400);
 
         var host = await ResolveHostAsync(dropletId, ct);
+        // Request the cert for every server_name on this vhost that actually resolves to THIS droplet —
+        // so www (and any aliases) are covered automatically, while a name whose DNS isn't pointed here
+        // yet is skipped instead of failing the whole issuance. The primary domain is always included.
         var command =
             "command -v certbot >/dev/null 2>&1 || { echo 'certbot is not installed on this droplet. Install it (e.g. apt install certbot python3-certbot-nginx) and try again.'; exit 1; }\n" +
-            $"certbot --nginx -d {domain} --non-interactive --agree-tos -m {email} --redirect 2>&1";
+            $"VH=/etc/nginx/sites-available/{domain}\n" +
+            "myip=$(curl -s --max-time 5 https://api.ipify.org 2>/dev/null); [ -n \"$myip\" ] || myip=$(hostname -I | awk '{print $1}')\n" +
+            $"dargs=\"-d {domain}\"\n" +
+            "if [ -f \"$VH\" ]; then\n" +
+            "  names=$(grep -hoE 'server_name[^;]+' \"$VH\" | sed 's/^server_name//' | tr -s ' \\t' '\\n' | grep -vE '^$' | sort -u)\n" +
+            "  for n in $names; do\n" +
+            $"    [ -z \"$n\" ] && continue; [ \"$n\" = \"{domain}\" ] && continue\n" +
+            "    if getent hosts \"$n\" | awk '{print $1}' | grep -qx \"$myip\"; then dargs=\"$dargs -d $n\"; fi\n" +
+            "  done\n" +
+            "fi\n" +
+            $"certbot --nginx $dargs --expand --non-interactive --agree-tos -m {email} --redirect 2>&1";
 
         var result = await ssh.RunAsync(host, command, ct);
         if (result.ExitStatus == 0)
@@ -688,6 +711,9 @@ public sealed partial class DropletManagementService(IDropletService droplets, I
             listen [::]:80;
             server_name {{serverNames}};
 
+            # Allow real-world uploads (photos etc.) — nginx's default of 1m is too small.
+            client_max_body_size 50m;
+
             location / {
                 proxy_pass http://127.0.0.1:{{port}};
                 proxy_http_version 1.1;
@@ -738,6 +764,8 @@ public sealed partial class DropletManagementService(IDropletService droplets, I
             listen 80;
             listen [::]:80;
             server_name {{serverNames}};
+
+            client_max_body_size 50m;
 
             root {{root}};
             index index.html index.htm;
