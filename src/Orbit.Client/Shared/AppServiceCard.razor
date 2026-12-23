@@ -268,8 +268,14 @@
                $"APP_DIR=\"{dir}\"\n" +
                $"SERVICE_NAME=\"{svc}\"\n\n" +
                publish + "\n\n" +
-               "echo \"Uploading...\"\n" +
-               "scp -o StrictHostKeyChecking=no -r ./publish/* ${DROPLET_USER}@${DROPLET_IP}:${APP_DIR}/\n\n" +
+               "echo \"Uploading (mirror — removes server files no longer in the build)...\"\n" +
+               "# --delete makes the server match ./publish exactly, so an orphaned file (e.g. an old\n" +
+               "# appsettings.Production.json) can't linger and override your config. If the app writes\n" +
+               "# data under its folder at runtime (uploads, media, logs), add an --exclude for each so a\n" +
+               "# deploy never wipes it.\n" +
+               "rsync -az --delete --exclude 'Logs/' \\\n" +
+               "  -e \"ssh -o StrictHostKeyChecking=no\" \\\n" +
+               "  ./publish/ ${DROPLET_USER}@${DROPLET_IP}:${APP_DIR}/\n\n" +
                "echo \"Fixing ownership (to the service's run-user) + restarting...\"\n" +
                "ssh -o StrictHostKeyChecking=no ${DROPLET_USER}@${DROPLET_IP} \"u=\\$(systemctl show -p User --value ${SERVICE_NAME}.service 2>/dev/null); u=\\${u:-www-data}; chown -R \\$u:\\$u ${APP_DIR} && systemctl restart ${SERVICE_NAME} 2>/dev/null || true\"\n\n" +
                "rm -rf ./publish\n" +
