@@ -325,6 +325,13 @@ public sealed partial class DropletManagementService(IDropletService droplets, I
             if (port is < 1 or > 65535)
                 throw new ProviderException("Enter the local port your app listens on (1–65535).", 400);
             config = BuildProxySite(serverNames, port);
+
+            // Create the app folder up front (owned by www-data, the usual web user) so there's
+            // somewhere to deploy the app into — without it, both the deploy and the app-service
+            // creation fail because /var/www/<domain> doesn't exist yet.
+            prelude =
+                $"mkdir -p /var/www/{domain}\n" +
+                $"chown www-data:www-data /var/www/{domain} 2>/dev/null || true\n";
         }
 
         var host = await ResolveHostAsync(dropletId, ct);

@@ -39,18 +39,6 @@
             <button class="btn btn-ghost btn-sm" @onclick="() => _showDeploy = !_showDeploy">@(_showDeploy ? "Hide deploy script" : "Deploy script")</button>
             <button class="btn btn-danger btn-sm" @onclick="@(() => _confirmDelete = true)" disabled="@_busy">Delete service</button>
         </div>
-
-        @if (_showDeploy)
-        {
-            <div style="margin-top:.85rem;">
-                <div class="row spread" style="margin-bottom:.4rem; align-items:center;">
-                    <span class="faint" style="font-size:.78rem;">Save as <span class="mono">deploy.sh</span> in your project · <span class="mono">chmod +x deploy.sh</span> · <span class="mono">./deploy.sh</span></span>
-                    <button class="btn btn-ghost btn-sm" @onclick="CopyScriptAsync">@(_copied ? "✓ Copied" : "⧉ Copy")</button>
-                </div>
-                <pre class="logview mono" style="height:auto; max-height:340px; flex:none; white-space:pre; overflow:auto; font-size:.76rem;">@DeployScript()</pre>
-                <p class="hint" style="margin-top:.4rem;">Publishes, uploads, then chowns the files to <span class="mono">@(_status?.User ?? "www-data")</span> (the service's run-user) and restarts — so ownership never drifts.</p>
-            </div>
-        }
     }
     else
     {
@@ -88,10 +76,26 @@
             <div class="alert @(_result.Ok ? (_result.Output.Contains('⚠') ? "alert-info" : "alert-success") : "alert-error")" style="white-space:pre-wrap; margin:.5rem 0;">@_result.Output</div>
         }
 
-        <button class="btn btn-primary btn-sm" @onclick="CreateAsync" disabled="@_busy">
-            @if (_busy) { <span class="spinner"></span> }
-            Create &amp; start service
-        </button>
+        <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" @onclick="CreateAsync" disabled="@_busy">
+                @if (_busy) { <span class="spinner"></span> }
+                Create &amp; start service
+            </button>
+            <button class="btn btn-ghost btn-sm" @onclick="() => _showDeploy = !_showDeploy">@(_showDeploy ? "Hide deploy script" : "Deploy script")</button>
+        </div>
+        <p class="hint" style="margin-top:.5rem;">New app? Grab the deploy script, push your first build into <span class="mono">@_wdir</span>, then come back and create the service.</p>
+    }
+
+    @if (_showDeploy && !_loading)
+    {
+        <div style="margin-top:.85rem;">
+            <div class="row spread" style="margin-bottom:.4rem; align-items:center;">
+                <span class="faint" style="font-size:.78rem;">Save as <span class="mono">deploy.sh</span> in your project · <span class="mono">chmod +x deploy.sh</span> · <span class="mono">./deploy.sh</span></span>
+                <button class="btn btn-ghost btn-sm" @onclick="CopyScriptAsync">@(_copied ? "✓ Copied" : "⧉ Copy")</button>
+            </div>
+            <pre class="logview mono" style="height:auto; max-height:340px; flex:none; white-space:pre; overflow:auto; font-size:.76rem;">@DeployScript()</pre>
+            <p class="hint" style="margin-top:.4rem;">Publishes, uploads, then asks systemd who the service runs as and chowns to that user before restarting — so ownership never drifts, and the same script works before and after the service exists.</p>
+        </div>
     }
 
     @if (_status is { Exists: true } && _result is not null)
@@ -226,15 +230,16 @@
         catch { /* clipboard blocked — the script is still visible to copy by hand */ }
     }
 
-    // A ready-to-run deploy.sh tailored to this service. The key line chowns the uploaded files to
-    // the service's actual run-user (read from the unit), so ownership can't drift and cause 200/CHDIR.
+    // A ready-to-run deploy.sh tailored to this site. It asks systemd who the service runs as (at
+    // deploy time) and chowns the uploaded files to that user — so ownership can't drift and cause
+    // 200/CHDIR, and the SAME script works before the service exists (falls back to www-data) and
+    // after, whether it runs as www-data or a dedicated user.
     private string DeployScript()
     {
         var ip = string.IsNullOrWhiteSpace(DropletIp) ? "YOUR_DROPLET_IP" : DropletIp!;
         var dir = string.IsNullOrWhiteSpace(_status?.WorkingDirectory) ? _wdir : _status!.WorkingDirectory!;
         var svc = string.IsNullOrWhiteSpace(_status?.Name) ? _name : _status!.Name;
-        var user = string.IsNullOrWhiteSpace(_status?.User) ? "www-data" : _status!.User!;
-        var isDotnet = (_status?.ExecStart ?? "").Contains("dotnet");
+        var isDotnet = _status is { Exists: true } ? (_status.ExecStart ?? "").Contains("dotnet") : _runtime == "dotnet";
 
         var publish = isDotnet
             ? "echo \"Publishing (.NET)...\"\n" +
@@ -253,14 +258,12 @@
                $"DROPLET_IP=\"{ip}\"\n" +
                "DROPLET_USER=\"root\"\n" +
                $"APP_DIR=\"{dir}\"\n" +
-               $"SERVICE_NAME=\"{svc}\"\n" +
-               $"RUN_USER=\"{user}\"\n\n" +
+               $"SERVICE_NAME=\"{svc}\"\n\n" +
                publish + "\n\n" +
                "echo \"Uploading...\"\n" +
                "scp -o StrictHostKeyChecking=no -r ./publish/* ${DROPLET_USER}@${DROPLET_IP}:${APP_DIR}/\n\n" +
-               "echo \"Fixing ownership + restarting...\"\n" +
-               "ssh -o StrictHostKeyChecking=no ${DROPLET_USER}@${DROPLET_IP} \\\n" +
-               "  \"chown -R ${RUN_USER}:${RUN_USER} ${APP_DIR} && systemctl restart ${SERVICE_NAME}\"\n\n" +
+               "echo \"Fixing ownership (to the service's run-user) + restarting...\"\n" +
+               "ssh -o StrictHostKeyChecking=no ${DROPLET_USER}@${DROPLET_IP} \"u=\\$(systemctl show -p User --value ${SERVICE_NAME}.service 2>/dev/null); u=\\${u:-www-data}; chown -R \\$u:\\$u ${APP_DIR} && systemctl restart ${SERVICE_NAME} 2>/dev/null || true\"\n\n" +
                "rm -rf ./publish\n" +
                $"echo \"Deployed {Domain}.\"\n";
     }
