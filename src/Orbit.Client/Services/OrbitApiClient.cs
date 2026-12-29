@@ -152,6 +152,18 @@ public sealed class OrbitApiClient(HttpClient http)
     public Task<CommandResultDto> EnableHttpsAsync(long id, string domain, string email, CancellationToken ct = default)
         => PostAsync<EnableHttpsRequest, CommandResultDto>(ApiRoutes.Droplets.SiteHttps(id), new EnableHttpsRequest { Domain = domain, Email = email }, ct);
 
+    public Task<CommandResultDto> EnableWildcardHttpsAsync(long id, string domain, string email, CancellationToken ct = default)
+        => PostAsync<WildcardHttpsRequest, CommandResultDto>(ApiRoutes.Droplets.SiteWildcard(id), new WildcardHttpsRequest { Domain = domain, Email = email }, ct);
+
+    public async Task<IReadOnlyList<CertDto>> GetCertsAsync(long id, CancellationToken ct = default)
+        => await GetAsync<List<CertDto>>(ApiRoutes.Droplets.Certs(id), ct) ?? [];
+
+    public Task<CommandResultDto> RenewCertAsync(long id, string name, CancellationToken ct = default)
+        => PostAsync<CertNameRequest, CommandResultDto>(ApiRoutes.Droplets.CertRenew(id), new CertNameRequest { Name = name }, ct);
+
+    public Task<CommandResultDto> DeleteCertAsync(long id, string name, CancellationToken ct = default)
+        => PostAsync<CertNameRequest, CommandResultDto>(ApiRoutes.Droplets.CertDelete(id), new CertNameRequest { Name = name }, ct);
+
     public Task<CommandResultDto> ToggleSiteAsync(long id, string configPath, bool enabled, CancellationToken ct = default)
         => PostAsync<SiteToggleRequest, CommandResultDto>(ApiRoutes.Droplets.SiteToggle(id), new SiteToggleRequest { ConfigPath = configPath, Enabled = enabled }, ct);
 

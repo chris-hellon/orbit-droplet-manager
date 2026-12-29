@@ -253,6 +253,18 @@ public static class OrbitApiEndpoints
         api.MapPost("/droplets/{id:long}/sites/delete", (long id, SiteDeleteRequest req, IDropletManagementService mgmt, CancellationToken ct)
             => Guard(() => mgmt.DeleteSiteAsync(id, req.ConfigPath, req.DeleteFiles, req.RemoveService, ct)));
 
+        api.MapPost("/droplets/{id:long}/sites/wildcard", (long id, WildcardHttpsRequest req, IDropletManagementService mgmt, CancellationToken ct)
+            => Guard(() => mgmt.EnableWildcardHttpsAsync(id, req.Domain, req.Email, ct)));
+
+        api.MapGet("/droplets/{id:long}/certs", (long id, IDropletManagementService mgmt, CancellationToken ct)
+            => Guard(() => mgmt.ListCertsAsync(id, ct)));
+
+        api.MapPost("/droplets/{id:long}/certs/renew", (long id, CertNameRequest req, IDropletManagementService mgmt, CancellationToken ct)
+            => Guard(() => mgmt.RenewCertAsync(id, req.Name, ct)));
+
+        api.MapPost("/droplets/{id:long}/certs/delete", (long id, CertNameRequest req, IDropletManagementService mgmt, CancellationToken ct)
+            => Guard(() => mgmt.DeleteCertAsync(id, req.Name, ct)));
+
         api.MapGet("/droplets/{id:long}/apps/{name}", (long id, string name, int? port, IDropletManagementService mgmt, CancellationToken ct)
             => Guard(() => mgmt.GetAppServiceAsync(id, name, port, ct)));
 

@@ -18,6 +18,10 @@ public interface IDropletManagementService
     Task<IReadOnlyList<SiteDto>> ListSitesAsync(long dropletId, CancellationToken ct = default);
     Task<CommandResultDto> CreateSiteAsync(long dropletId, CreateSiteRequest request, CancellationToken ct = default);
     Task<CommandResultDto> EnableHttpsAsync(long dropletId, string domain, string email, CancellationToken ct = default);
+    Task<CommandResultDto> EnableWildcardHttpsAsync(long dropletId, string domain, string email, CancellationToken ct = default);
+    Task<IReadOnlyList<CertDto>> ListCertsAsync(long dropletId, CancellationToken ct = default);
+    Task<CommandResultDto> RenewCertAsync(long dropletId, string certName, CancellationToken ct = default);
+    Task<CommandResultDto> DeleteCertAsync(long dropletId, string certName, CancellationToken ct = default);
     Task<CommandResultDto> ToggleSiteAsync(long dropletId, string configPath, bool enabled, CancellationToken ct = default);
     Task<CommandResultDto> DeleteSiteAsync(long dropletId, string configPath, bool deleteFiles, bool removeService, CancellationToken ct = default);
     Task<AppServiceStatusDto> GetAppServiceAsync(long dropletId, string name, int? port, CancellationToken ct = default);
@@ -52,7 +56,7 @@ public interface IDropletManagementService
     Task<DirectoryListingDto> RenameFileAsync(long dropletId, string path, string newName, CancellationToken ct = default);
 }
 
-public sealed partial class DropletManagementService(IDropletService droplets, ISshService ssh, ISftpService sftp, DropletStateCache cache, IActivityRecorder activity) : IDropletManagementService
+public sealed partial class DropletManagementService(IDropletService droplets, ISshService ssh, ISftpService sftp, DropletStateCache cache, IActivityRecorder activity, IConnectionService connections) : IDropletManagementService
 {
     [GeneratedRegex(@"^[a-zA-Z0-9_.@:\-\\]+$")]
     private static partial Regex UnitNameRegex();

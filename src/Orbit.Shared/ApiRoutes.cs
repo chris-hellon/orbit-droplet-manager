@@ -32,6 +32,10 @@ public static class ApiRoutes
         public static string SiteHttps(long id) => $"{Base}/droplets/{id}/sites/https";        // POST
         public static string SiteToggle(long id) => $"{Base}/droplets/{id}/sites/toggle";       // POST
         public static string SiteDelete(long id) => $"{Base}/droplets/{id}/sites/delete";       // POST
+        public static string SiteWildcard(long id) => $"{Base}/droplets/{id}/sites/wildcard";   // POST
+        public static string Certs(long id) => $"{Base}/droplets/{id}/certs";                   // GET list
+        public static string CertRenew(long id) => $"{Base}/droplets/{id}/certs/renew";         // POST
+        public static string CertDelete(long id) => $"{Base}/droplets/{id}/certs/delete";       // POST
         public static string NginxReload(long id) => $"{Base}/droplets/{id}/nginx-reload";      // POST
         public static string Firewall(long id) => $"{Base}/droplets/{id}/firewall";             // GET status, POST add rule
         public static string FirewallRule(long id, int number) => $"{Base}/droplets/{id}/firewall/{number}"; // DELETE

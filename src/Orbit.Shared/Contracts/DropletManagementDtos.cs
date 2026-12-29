@@ -95,6 +95,27 @@ public sealed class SiteToggleRequest
     public bool Enabled { get; set; }
 }
 
+/// <summary>A Let's Encrypt certificate managed by certbot on the droplet.</summary>
+public sealed record CertDto
+{
+    public string Name { get; init; } = "";
+    public IReadOnlyList<string> Domains { get; init; } = [];
+    public DateTimeOffset? ExpiresAt { get; init; }
+    public bool Wildcard { get; init; }
+    public int? DaysLeft => ExpiresAt is { } e ? (int)Math.Floor((e - DateTimeOffset.UtcNow).TotalDays) : null;
+}
+
+public sealed class WildcardHttpsRequest
+{
+    [Required] public string Domain { get; set; } = "";
+    [Required] public string Email { get; set; } = "";
+}
+
+public sealed class CertNameRequest
+{
+    [Required] public string Name { get; set; } = "";
+}
+
 public sealed class SiteDeleteRequest
 {
     [Required] public string ConfigPath { get; set; } = "";

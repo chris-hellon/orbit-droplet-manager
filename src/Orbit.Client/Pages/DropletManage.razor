@@ -241,8 +241,14 @@
                                                 @if (_httpsBusy) { <span class="spinner"></span> }
                                                 @(site.Ssl ? "Renew certificate" : "Enable HTTPS")
                                             </button>
+                                            @if (site.ProxyPass is not null || site.Root.Length > 0)
+                                            {
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => EnableWildcardAsync(site.PrimaryDomain)" disabled="@(_httpsBusy || string.IsNullOrWhiteSpace(_httpsEmail))" title="Issue one certificate covering this domain and every subdomain (*.domain)">
+                                                    Wildcard (all subdomains)
+                                                </button>
+                                            }
                                         </div>
-                                        <p class="hint">Needs the domain's DNS pointed at this droplet and port 80 reachable. Uses certbot + Let's Encrypt.</p>
+                                        <p class="hint">Enable HTTPS uses certbot HTTP-01 — needs the domain's DNS pointed here and port 80 reachable. <strong>Wildcard</strong> covers <span class="mono">*.@site.PrimaryDomain</span> via DNS-01 using your DigitalOcean token (written to a root-only file on the droplet, <span class="mono">/root/.secrets/certbot</span>); no per-subdomain DNS needed.</p>
                                         @if (_httpsResult is not null)
                                         {
                                             <pre class="logview" style="height:160px; flex:none; margin-top:.5rem;">@_httpsResult.Output</pre>
@@ -451,6 +457,58 @@
                                         }
                                     </tbody>
                                 </table>
+                            }
+                        </div>
+                        break;
+
+                    case "Certificates":
+                        <div class="list-wrap">
+                            <div class="row spread" style="margin-bottom:1rem;">
+                                <span class="faint" style="font-size:.85rem;">Let's Encrypt certificates managed by certbot on this droplet.</span>
+                                <button class="btn btn-ghost btn-sm" @onclick="LoadCertsAsync" disabled="@_certBusy">Refresh</button>
+                            </div>
+                            @if (_certsLoading)
+                            {
+                                <div class="loading-center" style="position:static; padding:2rem;"><span class="spinner"></span></div>
+                            }
+                            else if (_certs is null || _certs.Count == 0)
+                            {
+                                <div class="alert alert-info">No certificates yet. Enable HTTPS (or Wildcard) on a website in the <strong>Websites</strong> tab and it'll appear here.</div>
+                            }
+                            else
+                            {
+                                <table class="droplets">
+                                    <thead>
+                                        <tr><th>Certificate</th><th>Domains</th><th>Expires</th><th></th></tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var c in _certs)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <div class="cell-name"><b>@c.Name</b>@if (c.Wildcard) { <small>wildcard</small> }</div>
+                                                </td>
+                                                <td class="mono faint" style="font-size:.78rem;">@string.Join(", ", c.Domains)</td>
+                                                <td>
+                                                    @if (c.ExpiresAt is { } e)
+                                                    {
+                                                        <span class="@(c.DaysLeft <= 14 ? "health-warning" : "")">@e.ToLocalTime().ToString("yyyy-MM-dd")@(c.DaysLeft is { } dl ? $" ({dl}d)" : "")</span>
+                                                    }
+                                                    else { <span class="faint">—</span> }
+                                                </td>
+                                                <td style="text-align:right; white-space:nowrap;">
+                                                    <button class="btn btn-ghost btn-sm" @onclick="() => RenewCertAsync(c.Name)" disabled="@_certBusy">Renew</button>
+                                                    <button class="btn btn-danger btn-sm" @onclick="() => _confirmDeleteCert = c.Name" disabled="@_certBusy">Delete</button>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                            @if (_certError is not null) { <div class="alert alert-error" style="margin-top:1rem;">@_certError</div> }
+                            @if (_certResult is not null)
+                            {
+                                <pre class="logview" style="height:160px; flex:none; margin-top:.75rem;">@_certResult.Output</pre>
                             }
                         </div>
                         break;
@@ -757,11 +815,17 @@
     }
 </ConfirmDialog>
 
+<ConfirmDialog Visible="_confirmDeleteCert is not null" Danger="true" Busy="_certBusy"
+               Title="Delete certificate?"
+               Message="@($"The certificate “{_confirmDeleteCert}” will be removed from certbot and will stop auto-renewing. Any site using it falls back to HTTP until you re-issue. This cannot be undone.")"
+               ConfirmText="Delete certificate"
+               OnConfirm="ConfirmDeleteCertAsync" OnCancel="() => _confirmDeleteCert = null" />
+
 
 @code {
     [Parameter] public long Id { get; set; }
 
-    private static readonly string[] Tabs = ["Overview", "Websites", "Firewall", "Database", "Files", "Services", "Logs", "Terminal"];
+    private static readonly string[] Tabs = ["Overview", "Websites", "Certificates", "Firewall", "Database", "Files", "Services", "Logs", "Terminal"];
 
     private DropletDto? _droplet;
     private bool _loading = true;
@@ -837,6 +901,13 @@
     private bool _dbLoading;
     private bool _dbBusy;
     private string? _dbError;
+
+    private List<CertDto>? _certs;
+    private bool _certsLoading;
+    private bool _certBusy;
+    private string? _certError;
+    private CommandResultDto? _certResult;
+    private string? _confirmDeleteCert;
     private string _newDbName = "";
     private string _newUserName = "";
     private string? _newUserPassword;
@@ -956,6 +1027,7 @@
         if (tab == "Websites" && _sites.Count == 0) await LoadSitesAsync();
         if (tab == "Firewall" && _firewall is null) await LoadFirewallAsync();
         if (tab == "Database" && _db is null) await LoadDbAsync();
+        if (tab == "Certificates" && _certs is null) await LoadCertsAsync();
     }
 
     private async Task LoadServicesAsync()
@@ -1290,6 +1362,77 @@
         }
         catch (Exception ex) { _httpsResult = new CommandResultDto { ExitStatus = 1, Output = ex is OrbitApiException ? ex.Message : ex.Message }; }
         finally { _httpsBusy = false; }
+    }
+
+    private async Task EnableWildcardAsync(string domain)
+    {
+        _httpsBusy = true;
+        _httpsResult = null;
+        try
+        {
+            _httpsResult = await Api.EnableWildcardHttpsAsync(Id, domain, _httpsEmail.Trim());
+            if (_httpsResult.Ok)
+            {
+                await LoadSitesAsync();
+                if (_tab == "Certificates") await LoadCertsAsync();
+                if (_selectedSite is not null)
+                    _selectedSite = _sites.FirstOrDefault(s => s.PrimaryDomain == _selectedSite.PrimaryDomain) ?? _selectedSite;
+            }
+        }
+        catch (Exception ex) { _httpsResult = new CommandResultDto { ExitStatus = 1, Output = ex is OrbitApiException ? ex.Message : ex.Message }; }
+        finally { _httpsBusy = false; }
+    }
+
+    private async Task LoadCertsAsync()
+    {
+        _certsLoading = true;
+        _certError = null;
+        StateHasChanged();
+        try
+        {
+            var certs = await Api.GetCertsAsync(Id);
+            _certs = certs.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (Exception ex)
+        {
+            _certs ??= [];
+            _certError = ex is OrbitApiException ? ex.Message : $"Couldn't list certificates: {ex.Message}";
+        }
+        finally { _certsLoading = false; StateHasChanged(); }
+    }
+
+    private async Task RenewCertAsync(string name)
+    {
+        _certBusy = true;
+        _certResult = null;
+        _certError = null;
+        try
+        {
+            _certResult = await Api.RenewCertAsync(Id, name);
+            if (_certResult.Ok) await LoadCertsAsync();
+        }
+        catch (Exception ex) { _certResult = new CommandResultDto { ExitStatus = 1, Output = ex is OrbitApiException ? ex.Message : ex.Message }; }
+        finally { _certBusy = false; }
+    }
+
+    private async Task ConfirmDeleteCertAsync()
+    {
+        if (_confirmDeleteCert is not { } name) return;
+        _certBusy = true;
+        _certResult = null;
+        _certError = null;
+        try
+        {
+            _certResult = await Api.DeleteCertAsync(Id, name);
+            _confirmDeleteCert = null;
+            if (_certResult.Ok) await LoadCertsAsync();
+        }
+        catch (Exception ex)
+        {
+            _certResult = new CommandResultDto { ExitStatus = 1, Output = ex is OrbitApiException ? ex.Message : ex.Message };
+            _confirmDeleteCert = null;
+        }
+        finally { _certBusy = false; }
     }
 
     private async Task LoadFirewallAsync()
