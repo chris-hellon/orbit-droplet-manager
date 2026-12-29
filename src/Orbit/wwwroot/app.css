@@ -480,3 +480,12 @@ table.droplets tr.row-selected { background: var(--bg-2); box-shadow: inset 2px 
     .sidebar { position: fixed; z-index: 40; transform: translateX(-100%); transition: transform .25s; }
     .page { display: block; height: auto; overflow: visible; }
 }
+
+/* Managed databases page */
+.db-detail { margin-top: 1.5rem; padding: 1.25rem 1.5rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-1); }
+.db-section-title { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-dim); font-weight: 500; margin: 0 0 .5rem; }
+.db-kv { border-collapse: collapse; font-size: .85rem; }
+.db-kv th { text-align: left; color: var(--text-dim); font-weight: 500; padding: .35rem 1rem .35rem 0; vertical-align: top; white-space: nowrap; }
+.db-kv td { padding: .35rem 0; word-break: break-all; }
+.db-uri { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.db-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; font-size: .85rem; }

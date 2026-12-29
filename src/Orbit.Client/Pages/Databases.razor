@@ -1,0 +1,299 @@
+@page "/databases"
+@rendermode RenderModes.Wasm
+@using Orbit.Client.Shared
+@inject OrbitApiClient Api
+@inject IJSRuntime JS
+
+<PageTitle>Orbit · Databases</PageTitle>
+
+<div class="content">
+    <div class="topbar">
+        <div>
+            <h1>Databases</h1>
+            <div class="sub">@SummaryText</div>
+        </div>
+        <div class="row">
+            <button class="btn btn-ghost btn-sm" @onclick="ReloadAsync" disabled="@_loading">Refresh</button>
+        </div>
+    </div>
+
+    <div class="globe-stage">
+        @if (!_connected)
+        {
+            <div class="empty-state">
+                <div class="inner">
+                    <h2>Connect your DigitalOcean account</h2>
+                    <p>Add a personal access token to list your managed database clusters.</p>
+                    <a class="btn btn-primary" href="settings">Add a token</a>
+                </div>
+            </div>
+        }
+        else if (_loading)
+        {
+            <div class="loading-center"><span class="spinner"></span><span class="muted">Loading…</span></div>
+        }
+        else if (_clusters.Count == 0)
+        {
+            <div class="empty-state">
+                <div class="inner">
+                    <h2>No managed databases</h2>
+                    <p>This account has no DigitalOcean managed database clusters yet. These are separate from any database you install on a droplet.</p>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="list-wrap">
+                @if (_error is not null)
+                {
+                    <div class="alert alert-error" style="margin-bottom:1rem;">@_error</div>
+                }
+                <table class="droplets">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Engine</th>
+                            <th>Region</th>
+                            <th>Size</th>
+                            <th>Nodes</th>
+                            <th>Health</th>
+                            <th>Host</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in _clusters)
+                        {
+                            <tr @onclick="() => Select(c)" style="cursor:pointer;">
+                                <td>
+                                    <div class="cell-name">
+                                        <b>@c.Name</b>
+                                        <small>@c.Status</small>
+                                    </div>
+                                </td>
+                                <td>@EngineLabel(c.Engine) @c.Version</td>
+                                <td>@c.RegionSlug</td>
+                                <td class="mono">@c.SizeSlug</td>
+                                <td>@c.NumNodes</td>
+                                <td><HealthBadge Health="c.Health" /></td>
+                                <td class="mono faint">@(c.Connection?.Host ?? "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                @if (_selected is not null)
+                {
+                    <div class="db-detail">
+                        <div class="row spread" style="margin-bottom:1rem;">
+                            <h2 style="margin:0;">@_selected.Name</h2>
+                            <button class="btn btn-ghost btn-sm" @onclick="() => _selected = null">Close</button>
+                        </div>
+
+                        @if (_selected.Connection is { } conn)
+                        {
+                            <h3 class="db-section-title">Connection</h3>
+                            <table class="db-kv">
+                                <tbody>
+                                    <tr><th>Host</th><td class="mono">@conn.Host</td></tr>
+                                    <tr><th>Port</th><td class="mono">@conn.Port</td></tr>
+                                    <tr><th>User</th><td class="mono">@conn.User</td></tr>
+                                    <tr><th>Database</th><td class="mono">@conn.Database</td></tr>
+                                    <tr><th>SSL</th><td>@(conn.Ssl ? "required" : "off")</td></tr>
+                                    @if (!string.IsNullOrEmpty(conn.Password))
+                                    {
+                                        <tr>
+                                            <th>Password</th>
+                                            <td class="mono">
+                                                @(_showPassword ? conn.Password : "••••••••••")
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => _showPassword = !_showPassword">@(_showPassword ? "Hide" : "Show")</button>
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => Copy(conn.Password!)">Copy</button>
+                                            </td>
+                                        </tr>
+                                    }
+                                    @if (!string.IsNullOrEmpty(conn.Uri))
+                                    {
+                                        <tr>
+                                            <th>Connection URI</th>
+                                            <td class="mono db-uri">
+                                                <span>@(_showPassword ? conn.Uri : MaskUri(conn.Uri!))</span>
+                                                <button class="btn btn-ghost btn-sm" @onclick="() => Copy(conn.Uri!)">@(_copied ? "Copied" : "Copy")</button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+
+                        <div class="row" style="gap:2rem; align-items:flex-start; margin-top:1.25rem; flex-wrap:wrap;">
+                            <div style="min-width:220px;">
+                                <h3 class="db-section-title">Databases</h3>
+                                @if (_detailLoading)
+                                {
+                                    <span class="spinner"></span>
+                                }
+                                else if (_dbs.Count == 0)
+                                {
+                                    <p class="faint">None.</p>
+                                }
+                                else
+                                {
+                                    <ul class="db-list">@foreach (var d in _dbs) { <li class="mono">@d.Name</li> }</ul>
+                                }
+                            </div>
+                            <div style="min-width:220px;">
+                                <h3 class="db-section-title">Users</h3>
+                                @if (_detailLoading)
+                                {
+                                    <span class="spinner"></span>
+                                }
+                                else if (_users.Count == 0)
+                                {
+                                    <p class="faint">None.</p>
+                                }
+                                else
+                                {
+                                    <ul class="db-list">@foreach (var u in _users) { <li class="mono">@u.Name @(u.Role is null ? "" : $"· {u.Role}")</li> }</ul>
+                                }
+                            </div>
+                        </div>
+
+                        @if (_detailError is not null)
+                        {
+                            <div class="alert alert-info" style="margin-top:1rem;">@_detailError</div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private readonly List<DatabaseClusterDto> _clusters = [];
+    private DatabaseClusterDto? _selected;
+    private readonly List<DatabaseDbDto> _dbs = [];
+    private readonly List<DatabaseUserDto> _users = [];
+
+    private bool _connected;
+    private bool _loading = true;
+    private bool _detailLoading;
+    private bool _showPassword;
+    private bool _copied;
+    private string? _error;
+    private string? _detailError;
+
+    private string SummaryText => !_connected ? "Not connected"
+        : _loading ? "Syncing…"
+        : $"{_clusters.Count} cluster{(_clusters.Count == 1 ? "" : "s")}";
+
+    private static string EngineLabel(string engine) => engine.ToLowerInvariant() switch
+    {
+        "pg" or "postgres" or "postgresql" => "PostgreSQL",
+        "mysql" => "MySQL",
+        "redis" => "Redis",
+        "valkey" => "Valkey",
+        "mongodb" => "MongoDB",
+        "kafka" => "Kafka",
+        "opensearch" => "OpenSearch",
+        _ => engine,
+    };
+
+    private static string MaskUri(string uri)
+    {
+        // Hide the password segment of a URI like scheme://user:password@host...
+        var at = uri.IndexOf('@');
+        if (at < 0) return uri;
+        var colon = uri.LastIndexOf(':', at);
+        if (colon < 0 || colon >= at) return uri;
+        return uri[..(colon + 1)] + "••••••" + uri[at..];
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var status = await Api.GetConnectionStatusAsync();
+            _connected = status.Connected;
+            if (_connected) await LoadAsync();
+            else _loading = false;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        StateHasChanged();
+        try
+        {
+            var clusters = await Api.GetDatabasesAsync();
+            _clusters.Clear();
+            _clusters.AddRange(clusters.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase));
+            _error = null;
+        }
+        catch (Exception ex)
+        {
+            _error = ex is OrbitApiException ? ex.Message : $"Failed to load databases: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        await LoadAsync();
+        if (_selected is not null)
+            _selected = _clusters.FirstOrDefault(c => c.Id == _selected.Id);
+        StateHasChanged();
+    }
+
+    private async Task Select(DatabaseClusterDto c)
+    {
+        _selected = c;
+        _showPassword = false;
+        _copied = false;
+        await LoadDetailAsync(c.Id);
+    }
+
+    private async Task LoadDetailAsync(string id)
+    {
+        _detailLoading = true;
+        _detailError = null;
+        _dbs.Clear();
+        _users.Clear();
+        StateHasChanged();
+        try
+        {
+            var dbs = await Api.GetDbsAsync(id);
+            var users = await Api.GetDbUsersAsync(id);
+            _dbs.AddRange(dbs.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase));
+            _users.AddRange(users.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase));
+        }
+        catch (Exception ex)
+        {
+            _detailError = ex is OrbitApiException ? ex.Message : $"Couldn't load cluster details: {ex.Message}";
+        }
+        finally
+        {
+            _detailLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Copy(string text)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            _copied = true;
+            StateHasChanged();
+        }
+        catch { /* clipboard may be blocked; ignore */ }
+    }
+}
