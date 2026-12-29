@@ -98,8 +98,10 @@ public sealed class SiteToggleRequest
 public sealed class SiteDeleteRequest
 {
     [Required] public string ConfigPath { get; set; } = "";
-    /// <summary>Also delete the site's document root folder. Honoured only for static sites whose root is under /var/www; ignored for proxies.</summary>
+    /// <summary>Also delete the site's files. For a static site that's the document root; for a proxied site (when RemoveService is set) that's the app service's WorkingDirectory. Only paths under /var/www are ever removed.</summary>
     public bool DeleteFiles { get; set; }
+    /// <summary>For a proxied site, also stop, disable and remove the backing systemd app service — otherwise the app keeps running on its port after the nginx site is gone.</summary>
+    public bool RemoveService { get; set; }
 }
 
 // ---- App service: the systemd unit Orbit creates & runs for a proxied app ----

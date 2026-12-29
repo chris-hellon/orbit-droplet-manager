@@ -19,7 +19,7 @@ public interface IDropletManagementService
     Task<CommandResultDto> CreateSiteAsync(long dropletId, CreateSiteRequest request, CancellationToken ct = default);
     Task<CommandResultDto> EnableHttpsAsync(long dropletId, string domain, string email, CancellationToken ct = default);
     Task<CommandResultDto> ToggleSiteAsync(long dropletId, string configPath, bool enabled, CancellationToken ct = default);
-    Task<CommandResultDto> DeleteSiteAsync(long dropletId, string configPath, bool deleteFiles, CancellationToken ct = default);
+    Task<CommandResultDto> DeleteSiteAsync(long dropletId, string configPath, bool deleteFiles, bool removeService, CancellationToken ct = default);
     Task<AppServiceStatusDto> GetAppServiceAsync(long dropletId, string name, int? port, CancellationToken ct = default);
     Task<CommandResultDto> CreateAppServiceAsync(long dropletId, CreateAppServiceRequest request, CancellationToken ct = default);
     Task<CommandResultDto> DeleteAppServiceAsync(long dropletId, string name, bool removeUser, CancellationToken ct = default);
@@ -440,7 +440,7 @@ public sealed partial class DropletManagementService(IDropletService droplets, I
         return ToCommandResult(await ssh.RunAsync(host, "nginx -t 2>&1 && systemctl reload nginx && echo RELOADED", ct));
     }
 
-    public async Task<CommandResultDto> DeleteSiteAsync(long dropletId, string configPath, bool deleteFiles, CancellationToken ct = default)
+    public async Task<CommandResultDto> DeleteSiteAsync(long dropletId, string configPath, bool deleteFiles, bool removeService, CancellationToken ct = default)
     {
         var name = Path.GetFileName((configPath ?? "").Trim());
         if (string.IsNullOrWhiteSpace(name) || !PortOrServiceRegexName(name))
@@ -450,22 +450,54 @@ public sealed partial class DropletManagementService(IDropletService droplets, I
         var available = $"/etc/nginx/sites-available/{name}";
         var enabled = $"/etc/nginx/sites-enabled/{name}";
 
-        // Read the document root straight from the vhost (never from client input) before removing it, then
-        // remove the nginx config and reload. Only when the caller opted in, and only for a root that sits
-        // strictly under /var/www with no "..", do we delete the files — so this can never rm a system path.
+        // Find the backing app service (for a proxied site) by the vhost's proxy port — the admin-authored
+        // unit that owns whatever listens on it — falling back to the conventional <name>.service. We read
+        // this from the vhost before removing it, and also grab the unit's WorkingDirectory for cleanup.
+        var findUnit =
+            "UNIT=\"\"; WDIR=\"\"\n" +
+            $"PORT=$(grep -oE 'proxy_pass[[:space:]]+https?://127\\.0\\.0\\.1:[0-9]+' {available} 2>/dev/null | grep -oE '[0-9]+$' | head -1)\n" +
+            "if [ -n \"$PORT\" ]; then\n" +
+            "  pid=$(ss -ltnpH \"sport = :$PORT\" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)\n" +
+            "  if [ -n \"$pid\" ] && [ -r /proc/$pid/cgroup ]; then\n" +
+            "    u=$(grep -aoE '[A-Za-z0-9@._-]+\\.service' /proc/$pid/cgroup 2>/dev/null | tail -1)\n" +
+            "    if [ -n \"$u\" ] && [ -f /etc/systemd/system/$u ]; then UNIT=$u; fi\n" +
+            "  fi\n" +
+            "fi\n" +
+            $"if [ -z \"$UNIT\" ] && [ -f /etc/systemd/system/{name}.service ]; then UNIT={name}.service; fi\n" +
+            "if [ -n \"$UNIT\" ]; then WDIR=$(sed -n 's/^WorkingDirectory=//p' /etc/systemd/system/$UNIT | head -1); fi\n";
+
+        // Stop, disable and remove the backing unit so no process is left running on its port.
+        var serviceStep = removeService
+            ? "if [ -n \"$UNIT\" ]; then\n" +
+              "  systemctl stop \"$UNIT\" 2>/dev/null\n" +
+              "  systemctl disable \"$UNIT\" 2>/dev/null\n" +
+              "  rm -f /etc/systemd/system/$UNIT\n" +
+              "  systemctl daemon-reload; systemctl reset-failed 2>/dev/null\n" +
+              "  echo \"stopped and removed service ${UNIT%.service}\"\n" +
+              "else echo 'no backing app service found'; fi\n"
+            : "";
+
+        // Delete files only under /var/www with no "..", so this can never rm a system path. Covers the
+        // static doc root and — only when we're also removing the service — the app's WorkingDirectory.
+        var fileTargets = removeService ? "\"$root\" \"$WDIR\"" : "\"$root\"";
         var deleteStep = deleteFiles
-            ? "case \"$root\" in\n" +
-              "  *..*) echo 'skipped file deletion (unsafe root path)';;\n" +
-              "  /var/www/?*) rm -rf \"$root\" && echo \"deleted files at $root\";;\n" +
-              "  *) echo 'skipped file deletion (root is not under /var/www)';;\n" +
-              "esac\n"
+            ? $"for d in {fileTargets}; do\n" +
+              "  [ -z \"$d\" ] && continue\n" +
+              "  case \"$d\" in\n" +
+              "    *..*) echo \"skipped $d (unsafe path)\";;\n" +
+              "    /var/www/?*) rm -rf \"$d\" && echo \"deleted files at $d\";;\n" +
+              "    *) echo \"skipped $d (not under /var/www)\";;\n" +
+              "  esac\n" +
+              "done\n"
             : "echo 'left files in place'\n";
 
         var command =
             $"if [ ! -e {available} ] && [ ! -L {enabled} ]; then echo 'site not found'; exit 1; fi\n" +
             $"root=$(awk '/^[[:space:]]*root[[:space:]]/{{print $2; exit}}' {available} 2>/dev/null | tr -d ';')\n" +
+            findUnit +
             $"rm -f {enabled} {available}\n" +
             "nginx -t 2>&1 && systemctl reload nginx\n" +
+            serviceStep +
             deleteStep +
             "echo SITE_DELETED";
 

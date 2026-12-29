@@ -732,9 +732,23 @@
 
 <ConfirmDialog Visible="_confirmDeleteSite is not null" Danger="true" Busy="_siteBusy"
                Title="Delete website?"
-               Message="@($"The nginx site for “{_confirmDeleteSite?.PrimaryDomain}” will be removed and it will stop being served. Your SSL certificate and (for a proxied app) its running service are left untouched.")"
+               Message="@($"The nginx site for “{_confirmDeleteSite?.PrimaryDomain}” will be removed and it will stop being served. Your SSL certificate is left in place.")"
                ConfirmText="Delete website" OnConfirm="DeleteSiteAsync" OnCancel="() => _confirmDeleteSite = null">
-    @if (_confirmDeleteSite is { ProxyPass: null, Root.Length: > 0 } ds && ds.Root.StartsWith("/var/www/"))
+    @if (_confirmDeleteSite is { ProxyPass: not null })
+    {
+        <label class="row" style="gap:.5rem; align-items:flex-start; margin:-.25rem 0 .25rem;">
+            <input type="checkbox" @bind="_removeService" style="margin-top:.2rem;" />
+            <span>Also stop &amp; remove the app service behind this site — otherwise the app keeps running on its port.</span>
+        </label>
+        @if (_removeService)
+        {
+            <label class="row" style="gap:.5rem; align-items:flex-start; margin:-.25rem 0 .25rem; padding-left:1.5rem;">
+                <input type="checkbox" @bind="_deleteSiteFiles" style="margin-top:.2rem;" />
+                <span>Also delete the app's files on disk, if under <code>/var/www</code> (cannot be undone).</span>
+            </label>
+        }
+    }
+    else if (_confirmDeleteSite is { Root.Length: > 0 } ds && ds.Root.StartsWith("/var/www/"))
     {
         <label class="row" style="gap:.5rem; align-items:flex-start; margin:-.25rem 0 .25rem;">
             <input type="checkbox" @bind="_deleteSiteFiles" style="margin-top:.2rem;" />
@@ -785,6 +799,7 @@
 
     private SiteDto? _confirmDeleteSite;
     private bool _deleteSiteFiles;
+    private bool _removeService;
     private bool _siteBusy;
 
     private string _httpsEmail = "";
@@ -1131,6 +1146,7 @@
     {
         _confirmDeleteSite = site;
         _deleteSiteFiles = false;
+        _removeService = site.ProxyPass is not null; // for a proxied app, tearing down the service is the expected default
     }
 
     private async Task DeleteSiteAsync()
@@ -1139,7 +1155,7 @@
         _siteBusy = true;
         try
         {
-            var result = await Api.DeleteSiteAsync(Id, site.ConfigPath, _deleteSiteFiles);
+            var result = await Api.DeleteSiteAsync(Id, site.ConfigPath, _deleteSiteFiles, _removeService);
             _confirmDeleteSite = null;
             CloseSite();
             _actionResult = result;

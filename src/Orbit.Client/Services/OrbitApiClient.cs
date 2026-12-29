@@ -155,8 +155,8 @@ public sealed class OrbitApiClient(HttpClient http)
     public Task<CommandResultDto> ToggleSiteAsync(long id, string configPath, bool enabled, CancellationToken ct = default)
         => PostAsync<SiteToggleRequest, CommandResultDto>(ApiRoutes.Droplets.SiteToggle(id), new SiteToggleRequest { ConfigPath = configPath, Enabled = enabled }, ct);
 
-    public Task<CommandResultDto> DeleteSiteAsync(long id, string configPath, bool deleteFiles, CancellationToken ct = default)
-        => PostAsync<SiteDeleteRequest, CommandResultDto>(ApiRoutes.Droplets.SiteDelete(id), new SiteDeleteRequest { ConfigPath = configPath, DeleteFiles = deleteFiles }, ct);
+    public Task<CommandResultDto> DeleteSiteAsync(long id, string configPath, bool deleteFiles, bool removeService, CancellationToken ct = default)
+        => PostAsync<SiteDeleteRequest, CommandResultDto>(ApiRoutes.Droplets.SiteDelete(id), new SiteDeleteRequest { ConfigPath = configPath, DeleteFiles = deleteFiles, RemoveService = removeService }, ct);
 
     public async Task<AppServiceStatusDto> GetAppServiceAsync(long id, string name, int? port = null, CancellationToken ct = default)
         => await GetAsync<AppServiceStatusDto>(ApiRoutes.Droplets.App(id, name) + (port is { } p ? $"?port={p}" : ""), ct) ?? AppServiceStatusDto.None(name);
