@@ -26,7 +26,9 @@ const state = {
     container: null,
     tooltip: null,
     handler: null,
-    droplets: [],
+    dropletsRaw: [],
+    databasesRaw: [],
+    items: [],        // combined droplets + databases, with cluster offsets, as rendered
     centered: false,
     fleetCenter: null,
     resizeObserver: null,
@@ -84,10 +86,31 @@ function healthWord(d) {
     return ["no data", "healthy", "warning", "critical"][d.health] ?? "no data";
 }
 
+function engineLabel(engine) {
+    switch (String(engine ?? "").toLowerCase()) {
+        case "pg": case "postgres": case "postgresql": return "PostgreSQL";
+        case "mysql": return "MySQL";
+        case "redis": return "Redis";
+        case "valkey": return "Valkey";
+        case "mongodb": return "MongoDB";
+        case "kafka": return "Kafka";
+        case "opensearch": return "OpenSearch";
+        default: return engine || "Database";
+    }
+}
+
 function tooltipHtml(d) {
+    const color = healthColor(d);
+    if (d.kind === "db") {
+        const nodes = `${d.nodes} node${d.nodes === 1 ? "" : "s"}`;
+        return `
+            <div class="gt-name">${escapeHtml(d.name)}</div>
+            <div class="gt-sub">${escapeHtml(engineLabel(d.engine))} ${escapeHtml(d.version)} · ${escapeHtml(d.regionName)}</div>
+            <div class="gt-row"><span class="gt-dot" style="background:${color}"></span>${escapeHtml(d.status || healthWord(d))}</div>
+            <div class="gt-metrics"><span>Managed cluster</span><span>${escapeHtml(nodes)}</span></div>`;
+    }
     const cpu = typeof d.cpu === "number" ? `${d.cpu.toFixed(0)}%` : "—";
     const mem = typeof d.memory === "number" ? `${d.memory.toFixed(0)}%` : "—";
-    const color = healthColor(d);
     return `
         <div class="gt-name">${escapeHtml(d.name)}</div>
         <div class="gt-sub">${escapeHtml(d.regionName)} · ${escapeHtml(d.sizeSlug)}</div>
@@ -124,16 +147,19 @@ function positionTooltip() {
 // A pulsing HTML marker per droplet: reliably visible, real pointer cursor, hover tooltip, clickable.
 function createMarker(d) {
     const el = document.createElement("div");
-    el.className = "gmarker" + (d.actionInProgress ? " acting" : "");
+    const isDb = d.kind === "db";
+    el.className = "gmarker" + (isDb ? " gmarker-db" : "") + (d.actionInProgress ? " acting" : "");
     el.style.setProperty("--mc", healthColor(d));
-    // Core size nudges up with CPU so busy droplets read a touch bigger.
+    // Droplet core size nudges up with CPU; database markers are a fixed, slightly smaller square.
     const cpu = typeof d.cpu === "number" ? d.cpu : 20;
-    el.style.setProperty("--sz", `${10 + (Math.max(0, Math.min(100, cpu)) / 100) * 6}px`);
+    el.style.setProperty("--sz", isDb ? "11px" : `${10 + (Math.max(0, Math.min(100, cpu)) / 100) * 6}px`);
     el.innerHTML = '<span class="gm-pulse"></span><span class="gm-core"></span>';
 
     el.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (state.handler) state.handler.invokeMethodAsync("OnDropletSelected", d.id);
+        if (!state.handler) return;
+        if (isDb) state.handler.invokeMethodAsync("OnDatabaseSelected", d.id);
+        else state.handler.invokeMethodAsync("OnDropletSelected", d.id);
     });
     el.addEventListener("mouseenter", () => showTooltip(d));
     el.addEventListener("mousemove", () => showTooltip(d));
@@ -200,17 +226,21 @@ export async function init(container, handler) {
     state.resizeObserver.observe(container);
 }
 
-export function setDroplets(droplets) {
+// Rebuild the combined marker layer from droplets + database clusters. Both are offset together so
+// items sharing a region orbit the same point, and markers are tagged by kind for styling/clicks.
+function render() {
     if (!state.globe) return;
-    state.droplets = withClusterOffsets(droplets ?? []);
-    state.globe.htmlElementsData(state.droplets);
+    const droplets = (state.dropletsRaw ?? []).map((d) => ({ ...d, kind: "droplet" }));
+    const databases = (state.databasesRaw ?? []).map((d) => ({ ...d, kind: "db", isOn: true }));
+    state.items = withClusterOffsets([...droplets, ...databases]);
+    state.globe.htmlElementsData(state.items);
 
-    // Remember the fleet's centre (used on first load and when closing the detail panel).
-    if (state.droplets.length) {
-        const lat = state.droplets.reduce((s, d) => s + d.dispLat, 0) / state.droplets.length;
-        const lng = state.droplets.reduce((s, d) => s + d.dispLng, 0) / state.droplets.length;
+    // Centre on the droplet fleet (fall back to all items if there are no droplets).
+    const center = droplets.length ? state.items.filter((d) => d.kind === "droplet") : state.items;
+    if (center.length) {
+        const lat = center.reduce((s, d) => s + d.dispLat, 0) / center.length;
+        const lng = center.reduce((s, d) => s + d.dispLng, 0) / center.length;
         state.fleetCenter = { lat, lng };
-        // Deferred a beat: calling pointOfView the instant the globe is created gets ignored.
         if (!state.centered) {
             state.centered = true;
             setTimeout(() => {
@@ -220,9 +250,19 @@ export function setDroplets(droplets) {
     }
 }
 
+export function setDroplets(droplets) {
+    state.dropletsRaw = droplets ?? [];
+    render();
+}
+
+export function setDatabases(databases) {
+    state.databasesRaw = databases ?? [];
+    render();
+}
+
 export function focus(id) {
     if (!state.globe) return;
-    const d = state.droplets.find((x) => x.id === id);
+    const d = state.items.find((x) => x.kind !== "db" && x.id === id);
     if (!d) return;
     state.autoRotate = false;
     state.globe.controls().autoRotate = false;
@@ -251,7 +291,9 @@ export function dispose() {
     } catch {
         /* ignore teardown errors */
     }
-    state.droplets = [];
+    state.dropletsRaw = [];
+    state.databasesRaw = [];
+    state.items = [];
     state.handler = null;
     state.container = null;
     state.tooltip = null;

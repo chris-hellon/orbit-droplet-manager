@@ -181,6 +181,9 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
     animation: gm-pulse 2.2s ease-out infinite;
 }
 @keyframes gm-pulse { 0% { transform: scale(.65); opacity: .85; } 100% { transform: scale(3.4); opacity: 0; } }
+/* Database clusters: square markers so shape = type (circle droplet, square database); colour still = health. */
+.gmarker-db .gm-core { border-radius: 3px; }
+.gmarker-db .gm-pulse { border-radius: 3px; }
 .gmarker:hover .gm-core { transform: scale(1.25); }
 .gmarker.acting .gm-pulse { animation-duration: 1s; box-shadow: 0 0 0 2px var(--accent); }
 .gmarker.acting .gm-core { background: var(--accent); box-shadow: 0 0 12px 2px var(--accent); }
@@ -241,6 +244,7 @@ main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: colu
 .ico-amber { background: #352711; color: var(--health-warning); }
 .ico-cyan { background: #0e2f30; color: var(--accent); }
 .ico-grey { background: var(--bg-2); color: var(--text-faint); }
+.ico-violet { background: #241a44; color: #b89cff; }
 
 /* alerts + activity */
 .dash-lower { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }

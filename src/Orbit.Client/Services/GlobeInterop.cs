@@ -22,6 +22,22 @@ public sealed record GlobeDroplet
     public string SizeSlug { get; init; } = "";
 }
 
+/// <summary>Flat projection of a managed database cluster for the globe JS module.</summary>
+public sealed record GlobeDatabase
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public double Lat { get; init; }
+    public double Lng { get; init; }
+    public string Engine { get; init; } = "";
+    public string Version { get; init; } = "";
+    public string Status { get; init; } = "";
+    public int Health { get; init; }
+    public int Nodes { get; init; }
+    public string RegionSlug { get; init; } = "";
+    public string RegionName { get; init; } = "";
+}
+
 /// <summary>Thin wrapper over the <c>orbit-globe.js</c> ES module that renders the globe.gl scene.</summary>
 public sealed class GlobeInterop(IJSRuntime js) : IAsyncDisposable
 {
@@ -43,6 +59,12 @@ public sealed class GlobeInterop(IJSRuntime js) : IAsyncDisposable
     {
         var module = await ModuleAsync();
         await module.InvokeVoidAsync("setDroplets", droplets);
+    }
+
+    public async Task SetDatabasesAsync(IReadOnlyList<GlobeDatabase> databases)
+    {
+        var module = await ModuleAsync();
+        await module.InvokeVoidAsync("setDatabases", databases);
     }
 
     public async Task FocusAsync(long dropletId)

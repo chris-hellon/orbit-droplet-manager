@@ -13,6 +13,8 @@ public sealed record DatabaseClusterDto
     public string SizeSlug { get; init; } = "";
     public string RegionSlug { get; init; } = "";
     public int NumNodes { get; init; }
+    public double Latitude { get; init; }
+    public double Longitude { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public DbConnectionDto? Connection { get; init; }
     public IReadOnlyList<string> Tags { get; init; } = [];

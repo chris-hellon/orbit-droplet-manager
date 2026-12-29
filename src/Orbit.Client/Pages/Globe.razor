@@ -73,6 +73,15 @@
                     </div>
                     <div class="stat-body"><span class="stat-num">@RegionCount</span><span class="stat-label">Region@(RegionCount == 1 ? "" : "s")</span></div>
                 </div>
+                @if (_clusters.Count > 0)
+                {
+                    <a class="card stat-tile" href="databases" style="text-decoration:none;">
+                        <div class="stat-ico ico-violet">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+                        </div>
+                        <div class="stat-body"><span class="stat-num">@_clusters.Count</span><span class="stat-label">Database@(_clusters.Count == 1 ? "" : "s")</span></div>
+                    </a>
+                }
             </div>
 
             <div class="globe-hero">
@@ -93,6 +102,10 @@
                         <span class="item"><span class="dot bg-warning"></span> Warning</span>
                         <span class="item"><span class="dot bg-critical"></span> Critical</span>
                         <span class="item"><span class="dot bg-unknown"></span> No data</span>
+                        @if (_clusters.Count > 0)
+                        {
+                            <span class="item"><span class="dot" style="border-radius:3px; background:#b89cff;"></span> Database</span>
+                        }
                     </div>
                 </div>
 
@@ -180,6 +193,7 @@
     private DotNetObjectReference<Globe>? _selfRef;
 
     private readonly List<DropletDto> _droplets = [];
+    private readonly List<DatabaseClusterDto> _clusters = [];
 
     private int HealthyCount => _droplets.Count(d => d.Health == DropletHealth.Healthy);
     private int AttentionCount => _droplets.Count(d => d.Health is DropletHealth.Warning or DropletHealth.Critical);
@@ -294,6 +308,16 @@
             _droplets.Clear();
             _droplets.AddRange(droplets.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase));
             _dataReady = true;
+
+            // Managed database clusters are a bonus layer — never let a failure here (e.g. a token
+            // without database scope) break the fleet view.
+            try
+            {
+                var clusters = await Api.GetDatabasesAsync();
+                _clusters.Clear();
+                _clusters.AddRange(clusters.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase));
+            }
+            catch { _clusters.Clear(); }
         }
         catch (Exception ex)
         {
@@ -333,6 +357,7 @@
     {
         if (!_globeReady) return;
         await GlobeJs.SetDropletsAsync(_droplets.Select(ToGlobe).ToList());
+        await GlobeJs.SetDatabasesAsync(_clusters.Select(ToGlobeDb).ToList());
     }
 
     private static GlobeDroplet ToGlobe(DropletDto d) => new()
@@ -352,6 +377,28 @@
         RegionName = d.RegionName,
         SizeSlug = d.SizeSlug,
     };
+
+    private static GlobeDatabase ToGlobeDb(DatabaseClusterDto c) => new()
+    {
+        Id = c.Id,
+        Name = c.Name,
+        Lat = c.Latitude,
+        Lng = c.Longitude,
+        Engine = c.Engine,
+        Version = c.Version,
+        Status = c.Status,
+        Health = (int)c.Health,
+        Nodes = c.NumNodes,
+        RegionSlug = c.RegionSlug,
+        RegionName = string.IsNullOrEmpty(c.RegionSlug) ? "" : c.RegionSlug.ToUpperInvariant(),
+    };
+
+    [JSInvokable]
+    public Task OnDatabaseSelected(string id)
+    {
+        Nav.NavigateTo("databases");
+        return Task.CompletedTask;
+    }
 
     [JSInvokable]
     public Task OnDropletSelected(long id)

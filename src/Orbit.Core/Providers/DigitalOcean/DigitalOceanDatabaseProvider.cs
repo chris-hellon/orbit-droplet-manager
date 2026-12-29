@@ -65,6 +65,8 @@ public sealed class DigitalOceanDatabaseProvider(DigitalOceanApi api) : IDatabas
         SizeSlug = d.Size,
         RegionSlug = d.Region,
         NumNodes = d.NumNodes,
+        Latitude = DigitalOceanRegions.Resolve(d.Region ?? "").Latitude,
+        Longitude = DigitalOceanRegions.Resolve(d.Region ?? "").Longitude,
         CreatedAt = d.CreatedAt,
         Tags = d.Tags ?? [],
         Connection = d.Connection is { } c
