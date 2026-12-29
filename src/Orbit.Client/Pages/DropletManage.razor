@@ -463,7 +463,7 @@
                             }
                             else if (_db is null || !_db.Installed)
                             {
-                                <div class="alert alert-info">No database engine detected. Orbit looks for MySQL/MariaDB (<code>mysql</code>) or PostgreSQL (<code>psql</code>) on this droplet.</div>
+                                <div class="alert alert-info">No database engine installed <em>on this droplet</em>. Orbit looks for MySQL/MariaDB (<code>mysql</code>) or PostgreSQL (<code>psql</code>) running here. For a DigitalOcean <strong>managed</strong> database cluster, see <a href="databases">Databases</a> in the sidebar — those run separately, not on the droplet.</div>
                             }
                             else
                             {
